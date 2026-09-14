@@ -1209,8 +1209,10 @@ public final class BmpLoader : ImageLoader
         case Compression.BI_RLE8:
             uint i = 0;
             size_t toRead = this._imageSize;
+            bool lineEnd;
             while (i < data.length && toRead > 0)
             {
+                lineEnd = false;
                 ubyte[2] pair;
                 if (this._fp.rawRead(pair).length != 2)
                 {
@@ -1223,12 +1225,20 @@ public final class BmpLoader : ImageLoader
                     {
                         if (i % this._info.width != 0)
                         {
-                            return null;
+                            lineEnd = true;
+                            size_t skipped = this._info.width - (i % this._info.width);
+                            (cast(ubyte[]) data)[i .. i + skipped] = 0;
+                            i += skipped;
                         }
                     }
                     else if (pair[1] == 1)
                     {
-                        return null;
+                        (cast(ubyte[]) data)[i .. $] = 0;
+                        i = cast(uint) data.length;
+                        if (toRead != 0)
+                        {
+                            return null;
+                        }
                     }
                     else if (pair[1] == 2)
                     {
@@ -1291,7 +1301,7 @@ public final class BmpLoader : ImageLoader
                     i += pair[0];
                 }
             }
-            if (toRead == 4)
+            if (toRead == 4 && !lineEnd)
             {
                 ubyte[2] pair;
                 if (this._fp.rawRead(pair) != [0, 0])
@@ -1331,8 +1341,10 @@ public final class BmpLoader : ImageLoader
             size_t toRead = this._imageSize;
             ubyte[] row = new ubyte[dStride];
             row[] = 0;
+            bool lineEnd;
             while (y >= 0 && toRead > 0)
             {
+                lineEnd = false;
                 ubyte[2] pair;
                 if (this._fp.rawRead(pair).length != 2)
                 {
@@ -1345,12 +1357,20 @@ public final class BmpLoader : ImageLoader
                     {
                         if (x != 0)
                         {
-                            return null;
+                            lineEnd = true;
+                            x = this._info.width;
                         }
                     }
                     else if (pair[1] == 1)
                     {
-                        return null;
+                        data[y * dStride .. (y + 1) * dStride] = row;
+                        (cast(ubyte[]) data)[0 .. y * dStride] = 0;
+                        x = this._info.width;
+                        y = 0;
+                        if (toRead != 0)
+                        {
+                            return null;
+                        }
                     }
                     else if (pair[1] == 2)
                     {
@@ -1458,33 +1478,13 @@ public final class BmpLoader : ImageLoader
                 }
                 if (x == this._info.width)
                 {
-                    if (this._palette.length < 16)
-                    {
-                        for (x = 0; x < this._info.width; x++)
-                        {
-                            if (x % 2 == 0)
-                            {
-                                if (row[x / 2] >> 4 >= this._palette.length)
-                                {
-                                    return null;
-                                }
-                            }
-                            else
-                            {
-                                if ((row[x / 2] & 0xF) >= this._palette.length)
-                                {
-                                    return null;
-                                }
-                            }
-                        }
-                    }
                     data[y * dStride .. (y + 1) * dStride] = row;
                     row[] = 0;
                     y--;
                     x = 0;
                 }
             }
-            if (toRead == 4)
+            if (toRead == 4 && !lineEnd)
             {
                 ubyte[2] pair;
                 if (this._fp.rawRead(pair) != [0, 0])
@@ -1505,6 +1505,30 @@ public final class BmpLoader : ImageLoader
             if (toRead != 0)
             {
                 return null;
+            }
+            for (y = 0; y < this._info.height; y++)
+            {
+                if (this._palette.length < 16)
+                {
+                    for (x = 0; x < this._info.width; x++)
+                    {
+                        ubyte val = (cast(ubyte[]) data[])[y * dStride + x / 2];
+                        if (x % 2 == 0)
+                        {
+                            if (val >> 4 >= this._palette.length)
+                            {
+                                return null;
+                            }
+                        }
+                        else
+                        {
+                            if ((val & 0xF) >= this._palette.length)
+                            {
+                                return null;
+                            }
+                        }
+                    }
+                }
             }
             break;
         default:
