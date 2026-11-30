@@ -17,7 +17,7 @@
  */
 module imaging.files.ico;
 
-import imaging : Bitmap, bpp, Color, indexed, pixelDataAlloc, PixelFormat;
+import imaging : alwaysOpaque, Bitmap, bpp, Color, indexed, pixelDataAlloc, PixelFormat;
 import imaging.files : ImageFormat, ImageInfo, ImageLoader, leConv, LoadState, MultiImageFormat;
 import imaging.files.png : pngSignature;
 import std.algorithm.comparison : among;
@@ -156,20 +156,20 @@ public final class IcoLoader : ImageLoader
         ICONDIRHEADER idHeader;
         if (fp.rawRead((&idHeader)[0 .. 1]).length != 1)
         {
-            return;
+            return this.end();
         }
         idHeader = leConv(idHeader);
         if (idHeader.idReserved != 0)
         {
-            return;
+            return this.end();
         }
         if (idHeader.idType != 1 && idHeader.idType != 2)
         {
-            return;
+            return this.end();
         }
         if (idHeader.idCount == 0)
         {
-            return;
+            return this.end();
         }
         this._isCursor = idHeader.idType == 2;
         this._length = idHeader.idCount;
@@ -178,14 +178,14 @@ public final class IcoLoader : ImageLoader
             this._curEntries = new CURSORDIRENTRY[this._length];
             if (fp.rawRead(this._curEntries).length != this._length)
             {
-                return;
+                return this.end();
             }
             for (int i = 0; i < this._curEntries.length; i++)
             {
                 this._curEntries[i] = leConv(this._curEntries[i]);
-                if (!this._curEntries[i].valid)
+                if (!this._curEntries[i].valid())
                 {
-                    return;
+                    return this.end();
                 }
             }
         }
@@ -194,14 +194,14 @@ public final class IcoLoader : ImageLoader
             this._iconEntries = new ICONDIRENTRY[this._length];
             if (fp.rawRead(this._iconEntries).length != this._length)
             {
-                return;
+                return this.end();
             }
             for (int i = 0; i < this._iconEntries.length; i++)
             {
                 this._iconEntries[i] = leConv(this._iconEntries[i]);
-                if (!this._iconEntries[i].valid)
+                if (!this._iconEntries[i].valid())
                 {
-                    return;
+                    return this.end();
                 }
             }
         }
@@ -253,6 +253,19 @@ public final class IcoLoader : ImageLoader
         return maxI;
     }
 
+    private void end()
+    {
+        this._iconEntries = [];
+        this._curEntries = [];
+        this._bmp = null;
+    }
+
+    private T end(T)(T val)
+    {
+        this.end();
+        return val;
+    }
+
     /**
      * Tries to read information about the next image in the file.
      * The [state] property must be equal to either [LoadState.BeforeInfo] or [LoadState.BeforeImage].
@@ -275,6 +288,7 @@ public final class IcoLoader : ImageLoader
         uint dwBytesInRes;
         ushort wBitCount;
         ubyte bColorCount;
+        Nullable!ImageInfo res = Nullable!ImageInfo();
         if (this._isCursor)
         {
             CURSORDIRENTRY entry = this._curEntries[this._index];
@@ -297,93 +311,94 @@ public final class IcoLoader : ImageLoader
         }
         if (dwImageOffset < this._offset)
         {
-            return Nullable!ImageInfo();
+            return this.end(res);
         }
         uint offset = dwImageOffset - this._offset;
         ulong p = this._fp.tell;
         this._fp.seek(offset, SEEK_CUR);
         if (this._fp.tell - p != offset)
         {
-            return Nullable!ImageInfo();
+            return this.end(res);
         }
         int width = bWidth > 0 ? bWidth : 256;
         int height = bHeight > 0 ? bHeight : 256;
         ubyte[8] head;
         if (this._fp.rawRead(head[]).length != 8)
         {
-            return Nullable!ImageInfo();
+            return this.end(res);
         }
         this._fp.seek(-8, SEEK_CUR);
         if (head == pngSignature)
         {
             if (wBitCount != 0 && wBitCount != 32)
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
             ImageLoader loader = ImageFormat.png.loader(this._fp);
             p = this._fp.tell;
             Nullable!ImageInfo pngInfo = loader.nextInfo();
             if (loader.state == LoadState.Invalid)
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
             assert(!pngInfo.isNull);
             if (pngInfo.get.width != width || pngInfo.get.height != height)
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
             this._bmp = loader.nextImage();
             if (loader.state == LoadState.Invalid)
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
             assert(this._bmp !is null);
             ulong shift = this._fp.tell - p;
             assert(shift > 0);
             if (dwBytesInRes != 0 && shift != dwBytesInRes)
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
             this._offset += shift;
             this._state = LoadState.BeforeImage;
             ImageInfo info = ImageInfo(IcoFormat.instance(), width, height,
                     pngInfo.get.pixelFormat);
-            return nullable(info);
+            res = nullable(info);
+            return res;
         }
         if (!this._isCursor && wBitCount == 0)
         {
-            return Nullable!ImageInfo();
+            return this.end(res);
         }
         BITMAPINFOHEADER icHeader;
         if (this._fp.rawRead((&icHeader)[0 .. 1]).length != 1)
         {
-            return Nullable!ImageInfo();
+            return this.end(res);
         }
         icHeader = leConv(icHeader);
         this._offset += BITMAPINFOHEADER.sizeof;
         if (icHeader.biSize != BITMAPINFOHEADER.sizeof)
         {
-            return Nullable!ImageInfo();
+            return this.end(res);
         }
         if (icHeader.biWidth != width)
         {
-            return Nullable!ImageInfo();
+            return this.end(res);
         }
         if (icHeader.biHeight != height * 2)
         {
-            return Nullable!ImageInfo();
+            return this.end(res);
         }
         if (icHeader.biPlanes != 1)
         {
-            return Nullable!ImageInfo();
+            return this.end(res);
         }
         if (!among!(1, 2, 4, 8, 16, 24, 32)(icHeader.biBitCount))
         {
-            return Nullable!ImageInfo();
+            return this.end(res);
         }
         if (!this._isCursor && icHeader.biBitCount != wBitCount)
         {
-            return Nullable!ImageInfo();
+            return this.end(res);
         }
         int paletteSize = icHeader.biBitCount <= 8 ? (1 << icHeader.biBitCount) : 0;
         size_t fStride1 = computeStride(width, icHeader.biBitCount);
@@ -391,25 +406,25 @@ public final class IcoLoader : ImageLoader
         if (dwBytesInRes != (BITMAPINFOHEADER.sizeof + RGBQUAD.sizeof * paletteSize + (
                 fStride1 + fStride2) * height))
         {
-            return Nullable!ImageInfo();
+            return this.end(res);
         }
         if (icHeader.biCompression != 0 && !(icHeader.biCompression == 3 && icHeader.biBitCount
                 == 16))
         {
-            return Nullable!ImageInfo();
+            return this.end(res);
         }
         if (icHeader.biSizeImage != 0 && icHeader.biSizeImage != (fStride1 + fStride2) * height
                 && icHeader.biSizeImage != fStride1 * height)
         {
-            return Nullable!ImageInfo();
+            return this.end(res);
         }
         if (icHeader.biClrUsed != 0 && icHeader.biClrUsed != paletteSize)
         {
-            return Nullable!ImageInfo();
+            return this.end(res);
         }
         if (icHeader.biClrImportant > paletteSize)
         {
-            return Nullable!ImageInfo();
+            return this.end(res);
         }
         bool format565 = false;
         if (icHeader.biCompression == 3)
@@ -417,7 +432,7 @@ public final class IcoLoader : ImageLoader
             ubyte[3] masks;
             if (this._fp.rawRead(masks[]).length != 3)
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
             this._offset += 3;
             if (masks == [
@@ -431,7 +446,7 @@ public final class IcoLoader : ImageLoader
                 0b0_00000_00000_11111
             ])
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
         }
         RGBQUAD[] icColors;
@@ -440,20 +455,20 @@ public final class IcoLoader : ImageLoader
             icColors = new RGBQUAD[paletteSize];
             if (this._fp.rawRead(icColors).length != paletteSize)
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
         }
         this._offset += RGBQUAD.sizeof * paletteSize;
         ubyte[] icXOR = new ubyte[fStride1 * height];
         if (this._fp.rawRead(icXOR).length != icXOR.length)
         {
-            return Nullable!ImageInfo();
+            return this.end(res);
         }
         this._offset += icXOR.length;
         ubyte[] icAND = new ubyte[fStride2 * height];
         if (this._fp.rawRead(icAND).length != icAND.length)
         {
-            return Nullable!ImageInfo();
+            return this.end(res);
         }
         this._offset += icAND.length;
         Color[] palette;
@@ -469,7 +484,7 @@ public final class IcoLoader : ImageLoader
             {
                 if (icColors[i].rgbReserved != 0)
                 {
-                    return Nullable!ImageInfo();
+                    return this.end(res);
                 }
                 palette[i] = Color(icColors[i].rgbRed, icColors[i].rgbGreen, icColors[i].rgbBlue);
             }
@@ -636,7 +651,7 @@ public final class IcoLoader : ImageLoader
                     if (palette.length <= 255)
                     {
                         transparentIndex = palette.length;
-                        palette ~= [Color(0, 0, 0, 0)];
+                        palette ~= Color(0, 0, 0, 0);
                     }
                     else
                     {
@@ -806,12 +821,13 @@ public final class IcoLoader : ImageLoader
                 assumeUnique(palette), false, data);
         if (!this._bmp.valid())
         {
-            return Nullable!ImageInfo();
+            return this.end(res);
         }
         this._bmp.flipVer();
         this._state = LoadState.BeforeImage;
         ImageInfo info = ImageInfo(IcoFormat.instance(), width, height, pixelFormat);
-        return nullable(info);
+        res = nullable(info);
+        return res;
     }
 
     /**
@@ -833,13 +849,14 @@ public final class IcoLoader : ImageLoader
             this.nextInfo();
             if (this.state == LoadState.Invalid)
             {
-                return null;
+                return this.end(null);
             }
         }
         assert(this.state == LoadState.BeforeImage);
         this._index++;
         if (this._index == this.length)
         {
+            this.end();
             this._state = LoadState.End;
         }
         else
@@ -858,6 +875,15 @@ public final class IcoLoader : ImageLoader
     in (this.state == LoadState.BeforeImage || this.state == LoadState.BeforeInfo)
     {
         this._index++;
+        if (this._index < this.length)
+        {
+            this._state = LoadState.BeforeImage;
+        }
+        else
+        {
+            this.end();
+            this._state = LoadState.End;
+        }
     }
 }
 
@@ -933,7 +959,8 @@ public final class IcoFormat : MultiImageFormat
      *     bitmaps =
      *         The images to be saved.
      *         There must be at least one image and no null values.
-     *         The width and height of each image must be no larger than 256.
+     *
+     * Throws: If any image is invalid or it has a hight or width or height greater than 256.
      */
     // See: https://forum.dlang.org/post/rswqqpfnnwqazoapcutd@forum.dlang.org
     public alias save(R) = MultiImageFormat.save!R;
@@ -968,8 +995,8 @@ public final class IcoFormat : MultiImageFormat
             middleOpacity[i] = false;
             if (!opaque[i])
             {
-                middleOpacity[i] = any!(y => any!(c => c.a != 0 && c.a != 255)(
-                        bitmaps[i].scanLine(y)))(iota(bitmaps[i].height));
+                middleOpacity[i] = !alwaysOpaque(bitmaps[i].pixelFormat)
+                    && bitmaps[i].checkAll(c => c.a != 0 && c.a != 255);
             }
             int paletteSize;
             ushort bpp;
@@ -988,7 +1015,7 @@ public final class IcoFormat : MultiImageFormat
             else
             {
                 size_t[Color] counts = bitmaps[i].counts;
-                Color[] colors = array(filter!(a => a.a != 0)(counts.byKey));
+                Color[] colors = array(filter!(a => a.a != 0)(counts.byKey()));
                 sort!((a, b) => counts[a] > counts[b])(colors);
                 if (colors.length <= 256)
                 {

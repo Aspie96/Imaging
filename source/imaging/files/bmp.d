@@ -301,6 +301,18 @@ public final class BmpLoader : ImageLoader
         return 1;
     }
 
+    private void end()
+    {
+        this._palette = [];
+        this._innerLoader = null;
+    }
+
+    private T end(T)(T val)
+    {
+        this.end();
+        return val;
+    }
+
     /**
      * Tries to read information about the image in the file.
      * The [state] property must be equal to either [LoadState.BeforeInfo] or [LoadState.BeforeImage].
@@ -315,31 +327,33 @@ public final class BmpLoader : ImageLoader
     public Nullable!ImageInfo nextInfo()
     in (this.state == LoadState.BeforeInfo || this.state == LoadState.BeforeImage)
     {
+        Nullable!ImageInfo res = Nullable!ImageInfo();
         if (this.state == LoadState.BeforeImage)
         {
+            this.end();
             this._state = LoadState.End;
-            return Nullable!ImageInfo();
+            return res;
         }
         assert(this.state == LoadState.BeforeInfo);
         this._state = LoadState.Invalid;
         BITMAPFILEHEADER fHeader;
         if (this._fp.rawRead((&fHeader)[0 .. 1]).length != 1)
         {
-            return Nullable!ImageInfo();
+            return this.end(res);
         }
         fHeader = leConv(fHeader);
         if (fHeader.bfType != ('B' | 'M' << 8))
         {
-            return Nullable!ImageInfo();
+            return this.end(res);
         }
         if (fHeader.bfReserved1 != 0 || fHeader.bfReserved2 != 0)
         {
-            return Nullable!ImageInfo();
+            return this.end(res);
         }
         uint headerSize;
         if (this._fp.rawRead((&headerSize)[0 .. 1]).length != 1)
         {
-            return Nullable!ImageInfo();
+            return this.end(res);
         }
         headerSize = leConv(headerSize);
         int width;
@@ -362,20 +376,20 @@ public final class BmpLoader : ImageLoader
             if (this._fp.rawRead((cast(void*)&bcHeader)[4 .. BITMAPCOREHEADER.sizeof])
                     .length != BITMAPCOREHEADER.sizeof - 4)
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
             bcHeader = leConv(bcHeader);
             if (bcHeader.bcWidth <= 0 || bcHeader.bcHeight <= 0)
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
             if (bcHeader.bcPlanes != 1)
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
             if (!among!(1, 4, 8, 24)(bcHeader.bcBitCount))
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
             width = bcHeader.bcWidth;
             height = bcHeader.bcHeight;
@@ -386,7 +400,7 @@ public final class BmpLoader : ImageLoader
             if (fHeader.bfSize != fHeader.bfOffBits + this._fStride * height
                     && fHeader.bfSize != BITMAPFILEHEADER.sizeof + BITMAPCOREHEADER.sizeof)
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
             xPelsPerMeter = 0;
             yPelsPerMeter = 0;
@@ -396,16 +410,16 @@ public final class BmpLoader : ImageLoader
             {
                 if (offsetSize == 0)
                 {
-                    return Nullable!ImageInfo();
+                    return this.end(res);
                 }
             }
             else if (offsetSize != 0)
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
             if (offsetSize % 3 != 0)
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
             crlUsed = offsetSize / 3;
             rgbSize = 3;
@@ -416,7 +430,7 @@ public final class BmpLoader : ImageLoader
             if (this._fp.rawRead((cast(void*)&biHeader)[4 .. BITMAPINFOHEADER.sizeof])
                     .length != BITMAPINFOHEADER.sizeof - 4)
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
             biHeader = leConv(biHeader);
             width = biHeader.biWidth;
@@ -425,12 +439,12 @@ public final class BmpLoader : ImageLoader
             this._bitCount = biHeader.biBitCount;
             if (biHeader.biPlanes != 1)
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
             if (!among!(Compression.BI_RGB, Compression.BI_RLE8,
                     Compression.BI_RLE4, Compression.BI_BITFIELDS)(biHeader.biCompression))
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
             this._compression = cast(Compression) biHeader.biCompression;
             if (this._compression == Compression.BI_RGB
@@ -439,12 +453,12 @@ public final class BmpLoader : ImageLoader
                 this._fStride = computeStride(width, this._bitCount);
                 if (biHeader.biSizeImage != 0 && biHeader.biSizeImage != this._fStride * height)
                 {
-                    return Nullable!ImageInfo();
+                    return this.end(res);
                 }
                 if (fHeader.bfSize != fHeader.bfOffBits + this._fStride * height
                         && fHeader.bfSize != BITMAPFILEHEADER.sizeof + BITMAPINFOHEADER.sizeof)
                 {
-                    return Nullable!ImageInfo();
+                    return this.end(res);
                 }
                 this._imageSize = this._fStride * height;
             }
@@ -453,15 +467,15 @@ public final class BmpLoader : ImageLoader
             {
                 if (!this._reversed)
                 {
-                    return Nullable!ImageInfo();
+                    return this.end(res);
                 }
                 if (biHeader.biSizeImage == 0)
                 {
-                    return Nullable!ImageInfo();
+                    return this.end(res);
                 }
                 if (fHeader.bfSize != fHeader.bfOffBits + biHeader.biSizeImage)
                 {
-                    return Nullable!ImageInfo();
+                    return this.end(res);
                 }
                 this._imageSize = biHeader.biSizeImage;
             }
@@ -474,7 +488,7 @@ public final class BmpLoader : ImageLoader
             crlUsed = biHeader.biClrUsed;
             if (biHeader.biClrImportant > crlUsed)
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
             break;
         case BITMAPV4HEADER.sizeof:
@@ -483,30 +497,30 @@ public final class BmpLoader : ImageLoader
             if (this._fp.rawRead((cast(void*)&bV4Header)[4 .. BITMAPV4HEADER.sizeof])
                     .length != BITMAPV4HEADER.sizeof - 4)
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
             bV4Header = leConv(bV4Header);
             if (fHeader.bfSize != fHeader.bfOffBits + bV4Header.bV4SizeImage)
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
             if (bV4Header.bV4Width <= 0 || bV4Header.bV4Height == 0)
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
             if (bV4Header.bV4Planes != 1)
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
             if (!among!(0, 1, 2, 4, 8, 16, 24, 32)(bV4Header.bV4BitCount))
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
             if (!among!(Compression.BI_RGB, Compression.BI_RLE8, Compression.BI_RLE4,
                     Compression.BI_BITFIELDS, Compression.BI_JPEG, Compression.BI_PNG)(
                     bV4Header.bV4V4Compression))
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
             width = bV4Header.bV4Width;
             height = abs(bV4Header.bV4Height);
@@ -520,12 +534,12 @@ public final class BmpLoader : ImageLoader
                 this._fStride = computeStride(width, this._bitCount);
                 if (bV4Header.bV4SizeImage != 0 && bV4Header.bV4SizeImage != this._fStride * height)
                 {
-                    return Nullable!ImageInfo();
+                    return this.end(res);
                 }
                 if (fHeader.bfSize != fHeader.bfOffBits + this._fStride * height
                         && fHeader.bfSize != BITMAPFILEHEADER.sizeof + BITMAPINFOHEADER.sizeof)
                 {
-                    return Nullable!ImageInfo();
+                    return this.end(res);
                 }
                 this._imageSize = this._fStride * height;
             }
@@ -534,15 +548,15 @@ public final class BmpLoader : ImageLoader
             {
                 if (!this._reversed)
                 {
-                    return Nullable!ImageInfo();
+                    return this.end(res);
                 }
                 if (bV4Header.bV4SizeImage == 0)
                 {
-                    return Nullable!ImageInfo();
+                    return this.end(res);
                 }
                 if (fHeader.bfSize != fHeader.bfOffBits + bV4Header.bV4SizeImage)
                 {
-                    return Nullable!ImageInfo();
+                    return this.end(res);
                 }
                 this._imageSize = bV4Header.bV4SizeImage;
             }
@@ -552,14 +566,14 @@ public final class BmpLoader : ImageLoader
             }
             else if (bV4Header.bV4SizeImage != this._fStride * height)
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
             xPelsPerMeter = bV4Header.bV4XPelsPerMeter;
             yPelsPerMeter = bV4Header.bV4YPelsPerMeter;
             crlUsed = bV4Header.bV4ClrUsed;
             if (bV4Header.bV4ClrImportant > crlUsed)
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
             if (this._compression == Compression.BI_BITFIELDS)
             {
@@ -570,7 +584,7 @@ public final class BmpLoader : ImageLoader
             }
             if (!among!(EnumMembers!LogicalColorSpace)(bV4Header.bV4CSType))
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
             colorSpace = cast(LogicalColorSpace) bV4Header.bV4CSType;
             if (this._compression == Compression.BI_PNG)
@@ -578,7 +592,7 @@ public final class BmpLoader : ImageLoader
                 if (colorSpace != LogicalColorSpace.LCS_sRGB
                         && LogicalColorSpace.LCS_WINDOWS_COLOR_SPACE)
                 {
-                    return Nullable!ImageInfo();
+                    return this.end(res);
                 }
             }
             else if (colorSpace == LogicalColorSpace.LCS_CALIBRATED_RGB)
@@ -596,30 +610,30 @@ public final class BmpLoader : ImageLoader
             if (this._fp.rawRead((cast(void*)&bV5Header)[4 .. BITMAPV5HEADER.sizeof])
                     .length != BITMAPV5HEADER.sizeof - 4)
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
             bV5Header = leConv(bV5Header);
             if (fHeader.bfSize != fHeader.bfOffBits + bV5Header.bV5SizeImage)
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
             if (bV5Header.bV5Width <= 0 || bV5Header.bV5Height == 0)
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
             if (bV5Header.bV5Planes != 1)
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
             if (!among!(0, 1, 2, 4, 8, 16, 24, 32)(bV5Header.bV5BitCount))
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
             if (!among!(Compression.BI_RGB, Compression.BI_RLE8, Compression.BI_RLE4,
                     Compression.BI_BITFIELDS, Compression.BI_JPEG, Compression.BI_PNG)(
                     bV5Header.bV5Compression))
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
             width = bV5Header.bV5Width;
             height = abs(bV5Header.bV5Height);
@@ -633,12 +647,12 @@ public final class BmpLoader : ImageLoader
                 this._fStride = computeStride(width, this._bitCount);
                 if (bV5Header.bV5SizeImage != 0 && bV5Header.bV5SizeImage != this._fStride * height)
                 {
-                    return Nullable!ImageInfo();
+                    return this.end(res);
                 }
                 if (fHeader.bfSize != fHeader.bfOffBits + this._fStride * height
                         && fHeader.bfSize != BITMAPFILEHEADER.sizeof + BITMAPINFOHEADER.sizeof)
                 {
-                    return Nullable!ImageInfo();
+                    return this.end(res);
                 }
                 this._imageSize = this._fStride * height;
             }
@@ -647,15 +661,15 @@ public final class BmpLoader : ImageLoader
             {
                 if (!this._reversed)
                 {
-                    return Nullable!ImageInfo();
+                    return this.end(res);
                 }
                 if (bV5Header.bV5SizeImage == 0)
                 {
-                    return Nullable!ImageInfo();
+                    return this.end(res);
                 }
                 if (fHeader.bfSize != fHeader.bfOffBits + bV5Header.bV5SizeImage)
                 {
-                    return Nullable!ImageInfo();
+                    return this.end(res);
                 }
                 this._imageSize = bV5Header.bV5SizeImage;
             }
@@ -665,14 +679,14 @@ public final class BmpLoader : ImageLoader
             }
             else if (bV5Header.bV5SizeImage != this._fStride * height)
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
             xPelsPerMeter = bV5Header.bV5XPelsPerMeter;
             yPelsPerMeter = bV5Header.bV5YPelsPerMeter;
             crlUsed = bV5Header.bV5ClrUsed;
             if (bV5Header.bV5ClrImportant > crlUsed)
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
             if (this._compression == Compression.BI_BITFIELDS)
             {
@@ -683,7 +697,7 @@ public final class BmpLoader : ImageLoader
             }
             if (!among!(EnumMembers!LogicalColorSpace)(bV5Header.bV5CSType))
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
             colorSpace = cast(LogicalColorSpace) bV5Header.bV5CSType;
             if (this._compression == Compression.BI_PNG)
@@ -691,7 +705,7 @@ public final class BmpLoader : ImageLoader
                 if (colorSpace != LogicalColorSpace.LCS_sRGB
                         && LogicalColorSpace.LCS_WINDOWS_COLOR_SPACE)
                 {
-                    return Nullable!ImageInfo();
+                    return this.end(res);
                 }
             }
             else if (colorSpace == LogicalColorSpace.LCS_CALIBRATED_RGB)
@@ -704,32 +718,32 @@ public final class BmpLoader : ImageLoader
             }
             if (!among!(EnumMembers!GamutMappingIntent)(bV5Header.bV5Intent))
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
             if (bV5Header.bV5Reserved != 0)
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
             break;
         default:
-            return Nullable!ImageInfo();
+            return this.end(res);
         }
         if (width <= 0 || height == 0)
         {
-            return Nullable!ImageInfo();
+            return this.end(res);
         }
         if (this._compression == Compression.BI_PNG)
         {
             if (this._bitCount != 0)
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
             this._innerLoader = ImageFormat.png.loader(this._fp);
             ulong p = this._fp.tell;
             Nullable!ImageInfo info = this._innerLoader.nextInfo();
             if (this._innerLoader.state == LoadState.Invalid)
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
             assert(!info.isNull);
             if (this._imageSize != 0)
@@ -737,47 +751,48 @@ public final class BmpLoader : ImageLoader
                 ulong shift = this._fp.tell - p;
                 if (shift >= this._imageSize)
                 {
-                    return Nullable!ImageInfo();
+                    return this.end(res);
                 }
                 this._imageSize -= shift;
             }
             if (info.get.width != width || info.get.height != height)
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
             this._info = ImageInfo(BmpFormat.instance(), width, height, info.get.pixelFormat);
             this._state = LoadState.BeforeImage;
-            return nullable(this._info);
+            res = nullable(this._info);
+            return res;
         }
         if (!among!(1, 2, 4, 8, 16, 24, 32)(this._bitCount))
         {
-            return Nullable!ImageInfo();
+            return this.end(res);
         }
         if (this._compression == Compression.BI_BITFIELDS
                 && this._bitCount != 16 && this._bitCount != 32)
         {
-            return Nullable!ImageInfo();
+            return this.end(res);
         }
         if (this._compression == Compression.BI_RLE4 && this._bitCount != 4)
         {
-            return Nullable!ImageInfo();
+            return this.end(res);
         }
         if (this._compression == Compression.BI_RLE8 && this._bitCount != 8)
         {
-            return Nullable!ImageInfo();
+            return this.end(res);
         }
         if (colorSpace == LogicalColorSpace.PROFILE_LINKED)
         {
-            return Nullable!ImageInfo();
+            return this.end(res);
         }
         if (xPelsPerMeter < 0 || yPelsPerMeter < 0)
         {
-            return Nullable!ImageInfo();
+            return this.end(res);
         }
         if (xPelsPerMeter != 0 && yPelsPerMeter != 0
                 && (xPelsPerMeter >> 10 > yPelsPerMeter || yPelsPerMeter >> 10 > xPelsPerMeter))
         {
-            return Nullable!ImageInfo();
+            return this.end(res);
         }
         PixelFormat pixelFormat;
         int paletteSize;
@@ -801,7 +816,7 @@ public final class BmpLoader : ImageLoader
         case Compression.BI_RGB, Compression.BI_RLE4, Compression.BI_RLE8:
             if (fHeader.bfOffBits < BITMAPFILEHEADER.sizeof + headerSize + paletteSize * rgbSize)
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
             additionalOffset = cast(uint)(fHeader.bfOffBits - (
                     BITMAPFILEHEADER.sizeof + headerSize + paletteSize * rgbSize));
@@ -819,11 +834,11 @@ public final class BmpLoader : ImageLoader
                         RGBQUAD quad;
                         if (this._fp.rawRead((&quad)[0 .. 1]).length != 1)
                         {
-                            return Nullable!ImageInfo();
+                            return this.end(res);
                         }
                         if (quad.rgbReserved != 0)
                         {
-                            return Nullable!ImageInfo();
+                            return this.end(res);
                         }
                         this._palette[i] = Color(quad.rgbRed, quad.rgbGreen, quad.rgbBlue);
                     }
@@ -835,7 +850,7 @@ public final class BmpLoader : ImageLoader
                         RGBTRIPLE triple;
                         if (this._fp.rawRead((&triple)[0 .. 1]).length != 1)
                         {
-                            return Nullable!ImageInfo();
+                            return this.end(res);
                         }
                         this._palette[i] = Color(triple.rgbtRed, triple.rgbtGreen, triple.rgbtBlue);
                     }
@@ -849,11 +864,11 @@ public final class BmpLoader : ImageLoader
                     RGBQUAD quad;
                     if (this._fp.rawRead((&quad)[0 .. 1]).length != 1)
                     {
-                        return Nullable!ImageInfo();
+                        return this.end(res);
                     }
                     if (quad.rgbReserved != 0)
                     {
-                        return Nullable!ImageInfo();
+                        return this.end(res);
                     }
                 }
             }
@@ -869,24 +884,24 @@ public final class BmpLoader : ImageLoader
                     fHeader.bfOffBits != BITMAPFILEHEADER.sizeof + headerSize + 4
                         * 3 + paletteSize * rgbSize)
                 {
-                    return Nullable!ImageInfo();
+                    return this.end(res);
                 }
                 if (this._fp.rawRead(this._masks[0 .. 3]).length != 3)
                 {
-                    return Nullable!ImageInfo();
+                    return this.end(res);
                 }
                 this._masks[3] = 0;
             }
             else if (fHeader.bfOffBits != BITMAPFILEHEADER.sizeof + headerSize
                     + paletteSize * rgbSize)
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
             if (!validMask(this._masks[0]) || !validMask(this._masks[1])
                     || !validMask(this._masks[2]) || !(this._masks[3] == 0
                         || validMask(this._masks[3])))
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
             if (this._masks[3] != 0)
             {
@@ -928,7 +943,7 @@ public final class BmpLoader : ImageLoader
                     if (this._masks[0] >= 1 << 16 || this._masks[1] >= 1 << 16
                             || this._masks[2] >= 1 << 16 || this._masks[3] >= 1 << 16)
                     {
-                        return Nullable!ImageInfo();
+                        return this.end(res);
                     }
                     if (this._masks[3] == 0)
                     {
@@ -954,11 +969,11 @@ public final class BmpLoader : ImageLoader
                 RGBQUAD quad;
                 if (this._fp.rawRead((&quad)[0 .. 1]).length != 1)
                 {
-                    return Nullable!ImageInfo();
+                    return this.end(res);
                 }
                 if (quad.rgbReserved != 0)
                 {
-                    return Nullable!ImageInfo();
+                    return this.end(res);
                 }
             }
             this._palette = null;
@@ -991,17 +1006,14 @@ public final class BmpLoader : ImageLoader
         }
         ulong p = this._fp.tell;
         this._fp.seek(additionalOffset, SEEK_CUR);
-        if (this._fp.tell - p == additionalOffset)
+        if (this._fp.tell - p != additionalOffset)
         {
-            this._state = LoadState.End;
-        }
-        else
-        {
-            this._state = LoadState.Invalid;
+            return this.end(res);
         }
         this._info = ImageInfo(BmpFormat.instance(), width, height, pixelFormat);
         this._state = LoadState.BeforeImage;
-        return nullable(this._info);
+        res = nullable(this._info);
+        return res;
     }
 
     private bool beforeNextImage()
@@ -1034,7 +1046,7 @@ public final class BmpLoader : ImageLoader
     {
         if (!this.beforeNextImage())
         {
-            return null;
+            return this.end(null);
         }
         this._state = LoadState.Invalid;
         if (this._innerLoader !is null)
@@ -1043,7 +1055,7 @@ public final class BmpLoader : ImageLoader
             Bitmap image = this._innerLoader.nextImage();
             if (this._innerLoader.state == LoadState.Invalid)
             {
-                return null;
+                return this.end(null);
             }
             assert(image !is null);
             if (this._imageSize != 0)
@@ -1052,12 +1064,13 @@ public final class BmpLoader : ImageLoader
                 assert(shift > 0);
                 if (shift != this._imageSize)
                 {
-                    return null;
+                    return this.end(null);
                 }
             }
             assert(image.width == this._info.width);
             assert(image.height == this._info.height);
             assert(image.pixelFormat == this._info.pixelFormat);
+            this.end();
             this._state = LoadState.End;
             return image;
         }
@@ -1078,7 +1091,7 @@ public final class BmpLoader : ImageLoader
             {
                 if (this._fp.rawRead(row).length != this._fStride)
                 {
-                    return null;
+                    return this.end(null);
                 }
                 if (this._info.pixelFormat.indexed && this._palette.length < 1 << this._bitCount)
                 {
@@ -1087,11 +1100,11 @@ public final class BmpLoader : ImageLoader
                     case PixelFormat.Format1bppIndexed:
                         if (any(row[0 .. dStride - 1]))
                         {
-                            return null;
+                            return this.end(null);
                         }
                         if (row[dStride - 1] >> (7 - this._info.width))
                         {
-                            return null;
+                            return this.end(null);
                         }
                         break;
                     case PixelFormat.Format4bppIndexed:
@@ -1116,14 +1129,14 @@ public final class BmpLoader : ImageLoader
                             }
                             if (index > this._palette.length)
                             {
-                                return null;
+                                return this.end(null);
                             }
                         }
                         break;
                     case PixelFormat.Format8bppIndexed:
                         if (any!(v => v >= this._palette.length)(row[0 .. dStride]))
                         {
-                            return null;
+                            return this.end(null);
                         }
                         break;
                     default:
@@ -1216,7 +1229,7 @@ public final class BmpLoader : ImageLoader
                 ubyte[2] pair;
                 if (this._fp.rawRead(pair).length != 2)
                 {
-                    return null;
+                    return this.end(null);
                 }
                 toRead -= 2;
                 if (pair[0] == 0)
@@ -1237,7 +1250,7 @@ public final class BmpLoader : ImageLoader
                         i = cast(uint) data.length;
                         if (toRead != 0)
                         {
-                            return null;
+                            return this.end(null);
                         }
                     }
                     else if (pair[1] == 2)
@@ -1245,20 +1258,20 @@ public final class BmpLoader : ImageLoader
                         ubyte[2] deltas;
                         if (this._fp.rawRead(deltas).length != 2)
                         {
-                            return null;
+                            return this.end(null);
                         }
                         toRead -= 2;
                         if (deltas == [0, 0])
                         {
-                            return null;
+                            return this.end(null);
                         }
                         if (deltas[0] > this._info.width - (i % this._info.width))
                         {
-                            return null;
+                            return this.end(null);
                         }
                         if (deltas[1] > this._info.height - i / this._info.width)
                         {
-                            return null;
+                            return this.end(null);
                         }
                         size_t shift = deltas[0] + this._info.width * deltas[1];
                         (cast(ubyte[]) data)[i .. i + shift] = 0;
@@ -1268,11 +1281,11 @@ public final class BmpLoader : ImageLoader
                     {
                         if (i + pair[1] > data.length)
                         {
-                            return null;
+                            return this.end(null);
                         }
                         if (this._fp.rawRead(data[i .. i + pair[1]]).length != pair[1])
                         {
-                            return null;
+                            return this.end(null);
                         }
                         toRead -= pair[1];
                         i += pair[1];
@@ -1281,12 +1294,12 @@ public final class BmpLoader : ImageLoader
                             ubyte padding;
                             if (this._fp.rawRead((&padding)[0 .. 1]).length != 1)
                             {
-                                return null;
+                                return this.end(null);
                             }
                             toRead--;
                             if (padding != 0)
                             {
-                                return null;
+                                return this.end(null);
                             }
                         }
                     }
@@ -1295,7 +1308,7 @@ public final class BmpLoader : ImageLoader
                 {
                     if (i + pair[0] > data.length)
                     {
-                        return null;
+                        return this.end(null);
                     }
                     (cast(ubyte[]) data)[i .. i + pair[0]] = pair[1];
                     i += pair[0];
@@ -1306,7 +1319,7 @@ public final class BmpLoader : ImageLoader
                 ubyte[2] pair;
                 if (this._fp.rawRead(pair) != [0, 0])
                 {
-                    return null;
+                    return this.end(null);
                 }
                 toRead -= 2;
             }
@@ -1315,18 +1328,18 @@ public final class BmpLoader : ImageLoader
                 ubyte[2] pair;
                 if (this._fp.rawRead(pair) != [0, 1])
                 {
-                    return null;
+                    return this.end(null);
                 }
                 toRead -= 2;
             }
             if (toRead != 0)
             {
-                return null;
+                return this.end(null);
             }
             if (this._palette.length < 256 && any!(v => v >= this._palette.length)(
                     cast(ubyte[]) data))
             {
-                return null;
+                return this.end(null);
             }
             for (int y = 0; y < this._info.height / 2; y++)
             {
@@ -1348,7 +1361,7 @@ public final class BmpLoader : ImageLoader
                 ubyte[2] pair;
                 if (this._fp.rawRead(pair).length != 2)
                 {
-                    return null;
+                    return this.end(null);
                 }
                 toRead -= 2;
                 if (pair[0] == 0)
@@ -1369,7 +1382,7 @@ public final class BmpLoader : ImageLoader
                         y = 0;
                         if (toRead != 0)
                         {
-                            return null;
+                            return this.end(null);
                         }
                     }
                     else if (pair[1] == 2)
@@ -1377,20 +1390,20 @@ public final class BmpLoader : ImageLoader
                         ubyte[2] deltas;
                         if (this._fp.rawRead(deltas).length != 2)
                         {
-                            return null;
+                            return this.end(null);
                         }
                         toRead -= 2;
                         if (deltas == [0, 0])
                         {
-                            return null;
+                            return this.end(null);
                         }
                         if (deltas[0] > this._info.width - x)
                         {
-                            return null;
+                            return this.end(null);
                         }
                         if (deltas[1] > this._info.height - y)
                         {
-                            return null;
+                            return this.end(null);
                         }
                         x += deltas[0];
                         if (deltas[1] != 0)
@@ -1407,7 +1420,7 @@ public final class BmpLoader : ImageLoader
                         ubyte[] bytes = new ubyte[(toDraw + 1) / 2];
                         if (this._fp.rawRead(bytes).length != bytes.length)
                         {
-                            return null;
+                            return this.end(null);
                         }
                         toRead -= bytes.length;
                         if (bytes.length % 2 == 1)
@@ -1415,19 +1428,19 @@ public final class BmpLoader : ImageLoader
                             ubyte padding;
                             if (this._fp.rawRead((&padding)[0 .. 1]).length != 1)
                             {
-                                return null;
+                                return this.end(null);
                             }
                             toRead--;
                             if (padding != 0)
                             {
-                                return null;
+                                return this.end(null);
                             }
                         }
                         if (x % 2 == 0)
                         {
                             if (pair[1] > this._info.width - x)
                             {
-                                return null;
+                                return this.end(null);
                             }
                             row[x / 2 .. (x + pair[1]) / 2] = bytes[0 .. pair[1] / 2];
                             if (pair[1] % 2 == 1)
@@ -1489,7 +1502,7 @@ public final class BmpLoader : ImageLoader
                 ubyte[2] pair;
                 if (this._fp.rawRead(pair) != [0, 0])
                 {
-                    return null;
+                    return this.end(null);
                 }
                 toRead -= 2;
             }
@@ -1498,13 +1511,13 @@ public final class BmpLoader : ImageLoader
                 ubyte[2] pair;
                 if (this._fp.rawRead(pair) != [0, 1])
                 {
-                    return null;
+                    return this.end(null);
                 }
                 toRead -= 2;
             }
             if (toRead != 0)
             {
-                return null;
+                return this.end(null);
             }
             for (y = 0; y < this._info.height; y++)
             {
@@ -1517,14 +1530,14 @@ public final class BmpLoader : ImageLoader
                         {
                             if (val >> 4 >= this._palette.length)
                             {
-                                return null;
+                                return this.end(null);
                             }
                         }
                         else
                         {
                             if ((val & 0xF) >= this._palette.length)
                             {
-                                return null;
+                                return this.end(null);
                             }
                         }
                     }
@@ -1534,9 +1547,11 @@ public final class BmpLoader : ImageLoader
         default:
             assert(0);
         }
-        this._state = LoadState.End;
-        return new Bitmap(this._info.width, this._info.height, 0, dStride,
+        Bitmap bmp = new Bitmap(this._info.width, this._info.height, 0, dStride,
                 this._info.pixelFormat, assumeUnique(this._palette), false, data);
+        this.end();
+        this._state = LoadState.End;
+        return bmp;
     }
 
     /**
@@ -1550,17 +1565,19 @@ public final class BmpLoader : ImageLoader
     {
         if (!this.beforeNextImage())
         {
-            return;
+            return this.end();
         }
         ulong p = this._fp.tell;
         this._fp.seek(this._imageSize, SEEK_CUR);
         if (this._fp.tell - p == this._imageSize)
         {
+            return this.end();
             this._state = LoadState.End;
         }
         else
         {
             this._state = LoadState.Invalid;
+            return this.end();
         }
     }
 }
@@ -1636,6 +1653,8 @@ public final class BmpFormat : SingleImageFormat
      *     bmp =
      *         The image to be exported.
      *         It cannot be null.
+     *
+     * Throws: If the given image has invalid pixels.
      */
     public override void save(ref File fp, const Bitmap bmp) const
     in (bmp !is null)

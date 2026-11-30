@@ -20,16 +20,18 @@
 module imaging;
 
 import std.algorithm.comparison : among;
-import std.algorithm.iteration : sum;
+import std.algorithm.iteration : map, sum;
 import std.algorithm.mutation : reverse, swap, swapRanges;
-import std.algorithm.searching : all, canFind, minIndex;
+import std.algorithm.searching : all, maxElement, maxIndex, minElement, minIndex;
+import std.array : array;
 import std.bitmanip : swapEndian;
 import std.exception : assumeWontThrow, enforce;
 import std.math.algebraic : sqrt;
 import std.math.exponential : pow;
-import std.range : iota;
-import std.range.primitives : isRandomAccessRange;
+import std.range : iota, zip;
+import std.range.primitives : isInfinite, isRandomAccessRange;
 import std.system : Endian, endian;
+import std.traits : ForeachType, isIterable, isNumeric, Unqual;
 
 /**
  * Specifies the format of the pixel data for an image.
@@ -262,8 +264,8 @@ out (result; result == 1 || result == 2 || result == 4)
     }
 }
 
-/// Value of [alignSize] for each pixel format.
-// The alignment size for each pixel fomat is the same as that of the integral type with the same size if any exists or 1 otherwise.
+/// Value of [alwaysOpaque] for each pixel format.
+/// The alignment size for each pixel fomat is the same as that of the integral type with the same size if any exists or 1 otherwise.
 @nogc @safe pure nothrow unittest
 {
     assert(PixelFormat.Format1bppIndexed.alignSize == 1);
@@ -282,6 +284,38 @@ out (result; result == 1 || result == 2 || result == 4)
     assert(PixelFormat.Format32bppArgbLE.alignSize == uint.alignof);
     assert(PixelFormat.Format32bppRgbaBE.alignSize == uint.alignof);
     assert(PixelFormat.Format32bppRgbaLE.alignSize == uint.alignof);
+}
+
+/// Whether images that use the given pixel format are guaranteed to have no partially or fully transparent pixel
+@nogc @safe public pure bool alwaysOpaque(PixelFormat pixelFormat) nothrow
+{
+    return !!among!(PixelFormat.Format8bppGray, PixelFormat.Format16bppRgb555BE,
+            PixelFormat.Format16bppRgb555LE, PixelFormat.Format16bppRgb565BE,
+            PixelFormat.Format16bppRgb565LE, PixelFormat.Format24bppRgbBE,
+            PixelFormat.Format24bppRgbLE, PixelFormat.Format32bppXrgbBE,
+            PixelFormat.Format32bppXrgbLE)(pixelFormat);
+}
+
+/// Value of [alwaysOpaque] for each pixel format.
+/// The alignment size for each pixel fomat is the same as that of the integral type with the same size if any exists or 1 otherwise.
+@nogc @safe pure nothrow unittest
+{
+    assert(!PixelFormat.Format1bppIndexed.alwaysOpaque);
+    assert(!PixelFormat.Format4bppIndexed.alwaysOpaque);
+    assert(!PixelFormat.Format8bppIndexed.alwaysOpaque);
+    assert(PixelFormat.Format8bppGray.alwaysOpaque);
+    assert(PixelFormat.Format16bppRgb555BE.alwaysOpaque);
+    assert(PixelFormat.Format16bppRgb555LE.alwaysOpaque);
+    assert(PixelFormat.Format16bppRgb565BE.alwaysOpaque);
+    assert(PixelFormat.Format16bppRgb565LE.alwaysOpaque);
+    assert(PixelFormat.Format24bppRgbBE.alwaysOpaque);
+    assert(PixelFormat.Format24bppRgbLE.alwaysOpaque);
+    assert(PixelFormat.Format32bppXrgbBE.alwaysOpaque);
+    assert(PixelFormat.Format32bppXrgbLE.alwaysOpaque);
+    assert(!PixelFormat.Format32bppArgbBE.alwaysOpaque);
+    assert(!PixelFormat.Format32bppArgbLE.alwaysOpaque);
+    assert(!PixelFormat.Format32bppRgbaBE.alwaysOpaque);
+    assert(!PixelFormat.Format32bppRgbaLE.alwaysOpaque);
 }
 
 /**
@@ -630,7 +664,7 @@ static assert(Color.alignof == int.alignof);
 }
 
 /**
- * Mixes the given color.
+ * Mixes the given colors.
  *
  * Params:
  *     color1 = One color to be mixed.
@@ -704,6 +738,79 @@ in (0 <= factor && factor <= 1)
     assert(c2.r == 0xFF && c2.g == 0x00 && c2.b == 0x00);
     Color transparent2 = Color(0xFF, 0xFF, 0xFF, 0x00);
     Color transparent3 = mix(transparent1, transparent2);
+    assert(transparent3.a == 0);
+}
+
+/**
+ * Mixes the given colors.
+ *
+ * Params:
+ *     colors =
+ *         The colors to be mixed.
+ *         At least one color must be provided.
+ *     weights =
+ *         The weights to be used for mixing the colors.
+ *         They must be as many as the colors.
+ *         No weight can be negative and at least one weight must be strictly positive.
+ *
+ * Returns:
+ *     A mix of the given colors, weighted by the given weights.
+ *     If the alpha component is 0, indicating full transparency, the reed, green and blue components are indeterminate.
+ *
+ */
+@nogc @safe public pure Color mix(R1, R2)(const R1 colors, const R2 weights) nothrow
+        if (isIterable!R1 && !isInfinite!R1 && is(Unqual!(ForeachType!R1) == Color)
+            && isIterable!R2 && !isInfinite!R2 && isNumeric!(ForeachType!R2))
+in
+{
+    assert(colors.length > 0);
+    assert(colors.length == weights.length);
+    assert(all!(w => w >= 0)(weights));
+    assert(sum(weights) > 0);
+}
+do
+{
+    float totalWeight = 0;
+    float[4] rgba;
+    rgba[] = 0;
+    foreach (const Color color, const float weight; zip(colors, weights))
+    {
+        float alpha = color.a / 255.0F;
+        float multiplied = alpha * weight;
+        totalWeight += weight;
+        rgba[0] += pow(color.r / 255.0F, 2.2F) * multiplied;
+        rgba[1] += pow(color.g / 255.0F, 2.2F) * multiplied;
+        rgba[2] += pow(color.b / 255.0F, 2.2F) * multiplied;
+        rgba[3] += multiplied;
+    }
+    rgba[0 .. 3] /= rgba[3];
+    for (int i = 0; i < 3; i++)
+    {
+        rgba[i] = pow(rgba[i], 1 / 2.2F);
+    }
+    rgba[3] /= totalWeight;
+    rgba[] *= 255;
+    rgba[] += 0.5F;
+    ubyte r = cast(ubyte) rgba[0];
+    ubyte g = cast(ubyte) rgba[1];
+    ubyte b = cast(ubyte) rgba[2];
+    ubyte a = cast(ubyte) rgba[3];
+    return Color(r, g, b, a);
+}
+
+@safe pure nothrow unittest
+{
+    Color c1 = mix([Color.red, Color.green], [0.5F, 0.5F]);
+    float dist = Color.red.dist(Color.green);
+    assert(Color.red.dist(c1) < dist);
+    assert(Color.green.dist(c1) < dist);
+    assert(mix([Color.red, Color.green], [1.0F, 0.0F]) == Color.red);
+    assert(mix([Color.red, Color.green], [0.0F, 1.0F]) == Color.green);
+    Color transparent1 = Color(0x00, 0x00, 0x00, 0x00);
+    Color c2 = mix(Color.red, transparent1);
+    assert(c2.r == 0xFF && c2.g == 0x00 && c2.b == 0x00);
+    Color transparent2 = Color(0xFF, 0xFF, 0xFF, 0x00);
+    Color transparent3 = mix([transparent1, transparent2], [0.5F, 0.5F]);
     assert(transparent3.a == 0);
 }
 
@@ -1237,13 +1344,13 @@ unittest
         return this._height;
     }
 
-    /// The number of values in pixel data to be skipped from the left, in pixel size.
+    /// The number of values in pixel data to be skipped from the left, in pixel size
     @nogc @property public pure ulong skipX() const nothrow
     {
         return this._skipX;
     }
 
-    /// The distance between corresponding horizontal positions in consecutive rows in pixel data, in bytes.
+    /// The distance between corresponding horizontal positions in consecutive rows in pixel data, in bytes
     @nogc @property public pure size_t stride() const nothrow
     {
         return this._stride;
@@ -1364,20 +1471,32 @@ unittest
         return this.pixelFormat.indexed;
     }
 
+    @system private ubyte readIndex(const void* ptr, size_t x) const
+    in (this.indexed)
+    {
+        switch (this.pixelFormat)
+        {
+        case PixelFormat.Format1bppIndexed:
+            bool bit = ((cast(ubyte*) ptr)[x / 8]) >> (7 - x % 8) & 1;
+            return bit;
+        case PixelFormat.Format4bppIndexed:
+            ubyte index = ((cast(ubyte*) ptr)[x / 2]) >> ((1 - x % 2) * 4) & 0xF;
+            return index;
+        case PixelFormat.Format8bppIndexed:
+            ubyte index = (cast(ubyte*) ptr)[x];
+            return index;
+        default:
+            assert(0);
+        }
+    }
+
     @system private Color readColor(const void* ptr, size_t x) const
     {
         final switch (this.pixelFormat)
         {
-        case PixelFormat.Format1bppIndexed:
-            bool bit = ((cast(ubyte*) ptr)[x / 8]) >> (7 - x % 8) & 1;
-            enforce(bit < this.palette.length);
-            return this.palette[bit];
-        case PixelFormat.Format4bppIndexed:
-            ubyte index = ((cast(ubyte*) ptr)[x / 2]) >> ((1 - x % 2) * 4) & 0xF;
-            enforce(index < this.palette.length);
-            return this.palette[index];
-        case PixelFormat.Format8bppIndexed:
-            ubyte index = (cast(ubyte*) ptr)[x];
+        case PixelFormat.Format1bppIndexed, PixelFormat.Format4bppIndexed,
+                PixelFormat.Format8bppIndexed:
+                ubyte index = readIndex(ptr, x);
             enforce(index < this.palette.length);
             return this.palette[index];
         case PixelFormat.Format8bppGray:
@@ -1901,47 +2020,42 @@ unittest
     }
 
     /**
-     * Checks whether the image is fully opaque.
+     * Checks whether all colors in the image satisfy the given condition.
      *
-     * Returns: `true` if the image is fully opaque, `false` otherwise.
+     * Params:
+     *     gc =
+     *         The condition to be verified.
+     *         The delegate may be called any number of times and it should always return the same result for the same color.
      *
-     * Throws: If the pixel format is indexed, the color table contains both fully opaque and fully or partially transparent pixels and there are pixels with invalid values.
+     * Returns:
+     *     `true` if the color of every pixel in the image satisfies the given condition.
+     *     `false* if at least one color appears in the image that doesn't satisfy the given condition.
      */
-    @trusted public bool opaque() const
+    @system public bool checkAll(bool delegate(Color color) dg) const
     {
         if (this.indexed)
         {
-            bool allOpaque = true;
-            bool noneOpaque = true;
+            bool allTrue = true;
+            bool noneTrue = true;
             for (int i = 0; i < this.palette.length; i++)
             {
-                if (this.palette[i].a == 255)
+                if (dg(this.palette[i]))
                 {
-                    noneOpaque = false;
+                    noneTrue = false;
                 }
                 else
                 {
-                    allOpaque = false;
+                    allTrue = false;
                 }
             }
-            if (allOpaque)
+            if (allTrue)
             {
                 return true;
             }
-            if (noneOpaque)
+            if (noneTrue)
             {
                 return false;
             }
-        }
-        else if (canFind([
-            PixelFormat.Format8bppGray, PixelFormat.Format16bppRgb555BE,
-            PixelFormat.Format16bppRgb555LE, PixelFormat.Format16bppRgb565BE,
-            PixelFormat.Format16bppRgb565LE, PixelFormat.Format24bppRgbBE,
-            PixelFormat.Format24bppRgbLE, PixelFormat.Format32bppXrgbBE,
-            PixelFormat.Format32bppXrgbLE
-        ], this.pixelFormat))
-        {
-            return true;
         }
         const(void)* ptr = this.data.ptr;
         for (int y = 0; y < this.height; y++)
@@ -1949,7 +2063,7 @@ unittest
             for (int x = 0; x < this.width; x++)
             {
                 Color color = this.readColor(ptr, this.skipX + x);
-                if (color.a != 255)
+                if (!dg(color))
                 {
                     return false;
                 }
@@ -1959,7 +2073,49 @@ unittest
         return true;
     }
 
-    /// Checking whether an image is fully opaque through the [opaque] property
+    /// ditto
+    @trusted public bool checkAll(bool delegate(Color color) @safe dg) const
+    {
+        return this.checkAll(cast(bool delegate(Color)) dg);
+    }
+
+    /// Checking whether a certain condition holds for all pixel colors that appear in an image
+    public unittest
+    {
+        Bitmap img1 = new Bitmap(2, 2, PixelFormat.Format8bppIndexed,
+                [Color.red, Color.green, Color.blue]);
+        img1.setPixel(0, 0, Color.red);
+        img1.setPixel(1, 0, Color.green);
+        img1.setPixel(0, 1, Color.green);
+        img1.setPixel(1, 1, Color.red);
+        assert(img1.checkAll(c => c != Color.cyan));
+        assert(img1.checkAll(c => c != Color.blue));
+        assert(!img1.checkAll(c => c == Color.red));
+        assert(!img1.checkAll(c => c == Color.blue));
+        Bitmap img2 = new Bitmap(2, 2, PixelFormat.Format32bppRgba);
+        img2.setPixel(0, 0, Color.red);
+        img2.setPixel(1, 0, Color.green);
+        img2.setPixel(0, 1, Color.green);
+        img2.setPixel(1, 1, Color.red);
+        assert(img2.checkAll(c => c != Color.cyan));
+        assert(img2.checkAll(c => c != Color.blue));
+        assert(!img2.checkAll(c => c == Color.red));
+        assert(!img2.checkAll(c => c == Color.blue));
+    }
+
+    /**
+     * Checks whether the image is fully opaque.
+     *
+     * Returns: `true` if the image is fully opaque, `false` otherwise.
+     *
+     * Throws: If the pixel format is indexed, the color table contains both fully opaque and fully or partially transparent pixels and there are pixels with invalid values.
+     */
+    public bool opaque() const
+    {
+        return alwaysOpaque(this.pixelFormat) || this.checkAll(c => c.a == 255);
+    }
+
+    /// Checking whether an image is fully opaque through [opaque]
     unittest
     {
         Bitmap img = new Bitmap(2, 2, PixelFormat.Format1bppIndexed, [
@@ -3522,24 +3678,32 @@ unittest
     }
 
     /**
-     * Fills the image with the given color or its approximation.
+     * Fills the image with the given color index.
+     * This image must use an indexed pixel format.
      *
      * Params:
-     *     color = The color to fill the image with.
+     *     index =
+     *         The color index to be used.
+     *         It must correspond to an entry in the color table.
      */
-    @nogc @trusted public void paint(Color color) nothrow
+    @nogc @trusted public void paintIndex(ubyte index) nothrow
+    in
+    {
+        assert(this.indexed);
+        assert(index < this.palette.length);
+    }
+    do
     {
         void* ptr = this.data.ptr;
         for (int y = 0; y < this.height; y++)
         {
-            final switch (this.pixelFormat)
+            switch (this.pixelFormat)
             {
             case PixelFormat.Format1bppIndexed:
-                bool bit = !!colorIndex(palette, color);
-                fillBitsBuffer(cast(ubyte*) ptr, this.skipX, this.width, bit);
+                fillBitsBuffer(cast(ubyte*) ptr,
+                        this.skipX, this.width, !!index);
                 break;
             case PixelFormat.Format4bppIndexed:
-                ubyte index = colorIndex(palette, color);
                 ubyte val = cast(ubyte)(index << 4 | index);
                 if (this.skipX % 2 == 1)
                 {
@@ -3567,75 +3731,133 @@ unittest
                 }
                 break;
             case PixelFormat.Format8bppIndexed:
-                ubyte index = colorIndex(palette, color);
                 (cast(ubyte*) ptr)[this.skipX .. this.skipX + this.width] = index;
                 break;
-            case PixelFormat.Format8bppGray:
-                (cast(ubyte*) ptr)[this.skipX .. this.skipX + this.width] = color.luma;
-                break;
-            case PixelFormat.Format16bppRgb555:
-                ubyte r = color.r >> 3;
-                ubyte g = color.g >> 3;
-                ubyte b = color.b >> 3;
-                ushort rgb = cast(ushort)(r << 10 | g << 5 | b);
-                (cast(ushort*) ptr)[this.skipX .. this.skipX + this.width] = rgb;
-                break;
-            case PixelFormat.Format16bppRgb565:
-                ubyte r = color.r >> 3;
-                ubyte g = color.g >> 2;
-                ubyte b = color.b >> 3;
-                ushort rgb = cast(ushort)(r << 11 | g << 5 | b);
-                (cast(ushort*) ptr)[this.skipX .. this.skipX + this.width] = rgb;
-                break;
-            case PixelFormat.Format24bppRgbLE:
-                (cast(ubyte[3]*) ptr)[this.skipX .. this.skipX + this.width] = [
-                    color.b, color.g, color.r
-                ];
-                break;
-            case PixelFormat.Format24bppRgbBE:
-                (cast(ubyte[3]*) ptr)[this.skipX .. this.skipX + this.width] = [
-                    color.r, color.g, color.b
-                ];
-                break;
-            case PixelFormat.Format32bppXrgb:
-                uint xrgb = 0xFF << 24 | color.rgba >> 8;
-                (cast(uint*) ptr)[this.skipX .. this.skipX + this.width] = xrgb;
-                break;
-            case PixelFormat.Format32bppArgb:
-                uint argb = color.a << 24 | color.rgba >> 8;
-                (cast(uint*) ptr)[this.skipX .. this.skipX + this.width] = argb;
-                break;
-            case PixelFormat.Format32bppRgba:
-                (cast(uint*) ptr)[this.skipX .. this.skipX + this.width] = color.rgba;
-                break;
-            case flipEndian(PixelFormat.Format16bppRgb555):
-                ubyte r = color.r >> 3;
-                ubyte g = color.g >> 3;
-                ubyte b = color.b >> 3;
-                ushort val = cast(ushort)(g << 13 | b << 8 | r << 2 | g >> 3);
-                (cast(ushort*) ptr)[this.skipX .. this.skipX + this.width] = val;
-                break;
-            case flipEndian(PixelFormat.Format16bppRgb565):
-                ubyte r = color.r >> 3;
-                ubyte g = color.g >> 2;
-                ubyte b = color.b >> 3;
-                ushort val = cast(ushort)(g << 13 | b << 8 | r << 3 | g >> 3);
-                (cast(ushort*) ptr)[this.skipX .. this.skipX + this.width] = val;
-                break;
-            case flipEndian(PixelFormat.Format32bppXrgb):
-                uint bgrx = color.b << 24 | color.g << 16 | color.r << 8 | 0xFF;
-                (cast(uint*) ptr)[this.skipX .. this.skipX + this.width] = bgrx;
-                break;
-            case flipEndian(PixelFormat.Format32bppArgb):
-                uint bgra = color.b << 24 | color.g << 16 | color.r << 8 | color.a;
-                (cast(uint*) ptr)[this.skipX .. this.skipX + this.width] = bgra;
-                break;
-            case flipEndian(PixelFormat.Format32bppRgba):
-                uint abgr = color.a << 24 | color.b << 16 | color.g << 8 | color.r;
-                (cast(uint*) ptr)[this.skipX .. this.skipX + this.width] = abgr;
-                break;
+            default:
+                assert(0);
             }
             ptr += this.stride;
+        }
+    }
+
+    /// Filling an image with one uniform color index
+    unittest
+    {
+        PixelFormat[] testFormats = [
+            PixelFormat.Format1bppIndexed, PixelFormat.Format4bppIndexed,
+            PixelFormat.Format8bppIndexed
+        ];
+        foreach (PixelFormat pixelFormat; testFormats)
+        {
+            Bitmap img = new Bitmap(25, 2, pixelFormat, [
+                Color.black, Color.white
+            ]);
+            for (int i = 0; i < 12; i++)
+            {
+                img = img.slice(Rectangle(1, 0, img.width - 2, 2));
+                Color c = i % 2 == 0 ? Color.black : Color.white;
+                img.paint(c);
+                for (int y = 0; y < 2; y++)
+                {
+                    for (int x = 0; x < img.width; x++)
+                    {
+                        assert(img.getPixel(x, y) == c);
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Fills the image with the given color or its approximation.
+     *
+     * Params:
+     *     color = The color to fill the image with.
+     */
+    @nogc @trusted public void paint(Color color) nothrow
+    {
+        if (this.indexed)
+        {
+            ubyte index = colorIndex(palette, color);
+            this.paintIndex(index);
+        }
+        else
+        {
+            void* ptr = this.data.ptr;
+            for (int y = 0; y < this.height; y++)
+            {
+                final switch (this.pixelFormat)
+                {
+                case PixelFormat.Format1bppIndexed, PixelFormat.Format4bppIndexed,
+                        PixelFormat.Format8bppIndexed:
+                        assert(0);
+                case PixelFormat.Format8bppGray:
+                    (cast(ubyte*) ptr)[this.skipX .. this.skipX + this.width] = color.luma;
+                    break;
+                case PixelFormat.Format16bppRgb555:
+                    ubyte r = color.r >> 3;
+                    ubyte g = color.g >> 3;
+                    ubyte b = color.b >> 3;
+                    ushort rgb = cast(ushort)(r << 10 | g << 5 | b);
+                    (cast(ushort*) ptr)[this.skipX .. this.skipX + this.width] = rgb;
+                    break;
+                case PixelFormat.Format16bppRgb565:
+                    ubyte r = color.r >> 3;
+                    ubyte g = color.g >> 2;
+                    ubyte b = color.b >> 3;
+                    ushort rgb = cast(ushort)(r << 11 | g << 5 | b);
+                    (cast(ushort*) ptr)[this.skipX .. this.skipX + this.width] = rgb;
+                    break;
+                case PixelFormat.Format24bppRgbLE:
+                    (cast(ubyte[3]*) ptr)[this.skipX .. this.skipX + this.width] = [
+                        color.b, color.g, color.r
+                    ];
+                    break;
+                case PixelFormat.Format24bppRgbBE:
+                    (cast(ubyte[3]*) ptr)[this.skipX .. this.skipX + this.width] = [
+                        color.r, color.g, color.b
+                    ];
+                    break;
+                case PixelFormat.Format32bppXrgb:
+                    uint xrgb = 0xFF << 24 | color.rgba >> 8;
+                    (cast(uint*) ptr)[this.skipX .. this.skipX + this.width] = xrgb;
+                    break;
+                case PixelFormat.Format32bppArgb:
+                    uint argb = color.a << 24 | color.rgba >> 8;
+                    (cast(uint*) ptr)[this.skipX .. this.skipX + this.width] = argb;
+                    break;
+                case PixelFormat.Format32bppRgba:
+                    (cast(uint*) ptr)[this.skipX .. this.skipX + this.width] = color.rgba;
+                    break;
+                case flipEndian(PixelFormat.Format16bppRgb555):
+                    ubyte r = color.r >> 3;
+                    ubyte g = color.g >> 3;
+                    ubyte b = color.b >> 3;
+                    ushort val = cast(ushort)(g << 13 | b << 8 | r << 2 | g >> 3);
+                    (cast(ushort*) ptr)[this.skipX .. this.skipX + this.width] = val;
+                    break;
+                case flipEndian(PixelFormat.Format16bppRgb565):
+                    ubyte r = color.r >> 3;
+                    ubyte g = color.g >> 2;
+                    ubyte b = color.b >> 3;
+                    ushort val = cast(ushort)(g << 13 | b << 8 | r << 3 | g >> 3);
+                    (cast(ushort*) ptr)[this.skipX .. this.skipX + this.width] = val;
+                    break;
+                case flipEndian(PixelFormat.Format32bppXrgb):
+                    uint bgrx = color.b << 24 | color.g << 16 | color.r << 8 | 0xFF;
+                    (cast(uint*) ptr)[this.skipX .. this.skipX + this.width] = bgrx;
+                    break;
+                case flipEndian(PixelFormat.Format32bppArgb):
+                    uint bgra = color.b << 24 | color.g << 16 | color.r << 8 | color.a;
+                    (cast(uint*) ptr)[this.skipX .. this.skipX + this.width] = bgra;
+                    break;
+                case flipEndian(PixelFormat.Format32bppRgba):
+                    uint abgr = color.a << 24 | color.b << 16 | color.g << 8 | color.r;
+                    (cast(uint*) ptr)[this.skipX .. this.skipX + this.width] = abgr;
+                    break;
+                }
+                ptr += this.stride;
+            }
         }
     }
 
@@ -3730,6 +3952,88 @@ unittest
     }
 
     /**
+     * Fills the image using with the color indices produced, for each pixel, by the given function.
+     * The image must use an indexed pixel format.
+     *
+     * Params:
+     *     brush = The function to be used to fill the image.
+     *
+     * Throws: If `brush` produces a value which is out of bounds for the color table of the image for any pixel.
+     */
+    @system public void paintIndex(ubyte delegate(int x, int y) brush)
+    in (this.indexed)
+    {
+        void* ptr = this.data.ptr;
+        for (int y = 0; y < this.height; y++)
+        {
+            for (int x = 0; x < this.width; x++)
+            {
+                ubyte index = brush(x, y);
+                enforce(index < this.palette.length);
+                switch (this.pixelFormat)
+                {
+                case PixelFormat.Format1bppIndexed:
+                    if (index)
+                    {
+                        (cast(ubyte*) ptr)[x / 8] |= 1 << (7 - x % 8);
+                    }
+                    else
+                    {
+                        (cast(ubyte*) ptr)[x / 8] &= ~(1 << (7 - x % 8));
+                    }
+                    break;
+                case PixelFormat.Format4bppIndexed:
+                    ubyte vals = (cast(ubyte*) ptr)[x / 2];
+                    vals &= ~(1 << ((1 - x % 2) * 4));
+                    vals |= index << ((1 - x % 2) * 4);
+                    (cast(ubyte*) ptr)[x / 2] = vals;
+                    break;
+                case PixelFormat.Format8bppIndexed:
+                    (cast(ubyte*) ptr)[x] = index;
+                    break;
+                default:
+                    assert(0);
+                }
+            }
+            ptr += this.stride;
+        }
+    }
+
+    /// ditto
+    @trusted public void paintIndex(ubyte delegate(int x, int y) @safe brush)
+    {
+        this.paintIndex(cast(ubyte delegate(int, int) @system) brush);
+    }
+
+    /// Programmatically generating pixel color indices from pixel coordinates
+    unittest
+    {
+        import std.algorithm.comparison : min;
+        import std.algorithm.iteration : map;
+        import std.array : array;
+        import std.range : iota;
+
+        PixelFormat[] testFormats = [
+            PixelFormat.Format1bppIndexed, PixelFormat.Format4bppIndexed,
+            PixelFormat.Format8bppIndexed
+        ];
+        foreach (PixelFormat pixelFormat; testFormats)
+        {
+            immutable(Color)[] palette = array(map!(i => Color.gray(cast(ubyte)(i * 2)))(iota(min(100,
+                    1 << pixelFormat.bpp))));
+            Bitmap img = new Bitmap(10, 10, pixelFormat, palette[]);
+            img.paintIndex((x, y) => cast(ubyte)((y * 10 + x) % palette.length));
+            for (int y = 0; y < 10; y++)
+            {
+                for (int x = 0; x < 10; x++)
+                {
+                    assert(img.getPixel(x, y) == palette[(y * 10 + x) % palette.length]);
+                }
+            }
+        }
+    }
+
+    /**
      * Fills the image using with the colors produced, for each pixel, by the given function.
      *
      * Params:
@@ -3768,7 +4072,12 @@ unittest
         }
     }
 
-    /// ditto
+    /**
+     * Fills the image using with the colors produced, for each pixel, by the given function.
+     *
+     * Params:
+     *     brush = The function to be used to fill the image.
+     */
     @system public void paint(Color delegate(int x, int y, Color prevColor) brush)
     {
         this.readWrite!(true, true)(brush);
@@ -4220,6 +4529,345 @@ unittest
         }
     }
 
+    /**
+     * Produces a finite random-access range representing a row of color indices in the image.
+     * The image must use an indexed pixel format.
+     * The range provides a view on the data in the image and doesn't make an independent copy of it.
+     *
+     * Params:
+     *     y = The Y coordinate of the row in the image.
+     *
+     * Returns: The produced finite random-access range.
+     */
+    @nogc public pure auto scanLineIndices(int y) const nothrow
+    in
+    {
+        assert(0 <= y && y < this.height);
+    }
+    out (result)
+    {
+        assert(!result.empty);
+        assert(result.length == this.width);
+    }
+    do
+    {
+        static struct Result
+        {
+            private Bitmap _self;
+            private size_t _x0;
+            private size_t _x1;
+            private const(ubyte)* _ptr;
+
+            @disable this();
+
+            @nogc @trusted private this(const Bitmap self, int y)
+            in
+            {
+                assert(self !is null);
+                assert(y < self.height);
+            }
+            do
+            {
+                this._x0 = self.skipX;
+                this._x1 = self.skipX + self.width;
+                this._self = cast(Bitmap) self;
+                this._ptr = self._data.ptr + self.stride * y;
+            }
+
+            /// The current pixel color index, corresponding to the beginning of the range.
+            /// Throws: If the pixel has an invalid value.
+            @property @trusted public ubyte front() const
+            in (!this.empty)
+            {
+                return this._self.readIndex(this._ptr, this._x0);
+            }
+
+            /**
+             * Moves the front of the range out and returns it.
+             *
+             * Returns: The value that has been removed from the range.
+             *
+             * Throws: If the pixel has an invalid value.
+             */
+            @safe public ubyte moveFront()
+            in (!this.empty)
+            {
+                ubyte color = this.front();
+                this.popFront();
+                return color;
+            }
+
+            /*
+             * Advances the beginning of the range by one element.
+             */
+            @nogc @safe public void popFront() nothrow
+            in (!this.empty)
+            {
+                this._x0++;
+            }
+
+            /// Whether there is no longer any data to be retrieved.
+            @nogc @property @safe public pure bool empty() const nothrow
+            {
+                return this._x0 >= this._x1;
+            }
+
+            public int opApply(scope int delegate(ubyte index) dg)
+            {
+                while (!this.empty)
+                {
+                    int result = dg(this.front());
+                    this._x0++;
+                    if (result != 0)
+                    {
+                        return result;
+                    }
+                }
+                return 0;
+            }
+
+            public int opApply(scope int delegate(size_t x, ubyte index) dg)
+            {
+                size_t initX = this._x0;
+                while (!this.empty)
+                {
+                    int result = dg(this._x0 - initX, this.front());
+                    this._x0++;
+                    if (result != 0)
+                    {
+                        return result;
+                    }
+                }
+                return 0;
+            }
+
+            public int opApply(scope int delegate(int x, ubyte index) dg)
+            {
+                size_t initX = this._x0;
+                while (!this.empty)
+                {
+                    int result = dg(cast(int)(this._x0 - initX), this.front());
+                    this._x0++;
+                    if (result != 0)
+                    {
+                        return result;
+                    }
+                }
+                return 0;
+            }
+
+            /// A copy of the range, as a view on the same underlying data.
+            @nogc @property @trusted public Result save() const nothrow
+            {
+                return cast(Result) this;
+            }
+
+            /// The pixel color index corresponding to the end of the array.
+            /// Throws: If the pixel has an invalid value.
+            @property @trusted public ubyte back() const
+            in (!this.empty)
+            {
+                return this._self.readIndex(this._ptr, this._x1 - 1);
+            }
+
+            /**
+             * Moves the back of the range out and returns it.
+             *
+             * Returns: The value that was removed from the range.
+             *
+             * Throws: If the pixel has an invalid value.
+             */
+            @safe public ubyte moveBack()
+            in (!this.empty)
+            {
+                ubyte index = this.back;
+                this.popBack();
+                return index;
+            }
+
+            /*
+             * Removes an element from the back of the range.
+             */
+            @nogc @safe public void popBack() nothrow
+            in (!this.empty)
+            {
+                this._x1--;
+            }
+
+            @trusted public ubyte opIndex(size_t x) const
+            in
+            {
+                assert(!this.empty);
+                assert(x < this.length);
+            }
+            do
+            {
+                return this._self.readIndex(this._ptr, this._x0 + x);
+            }
+
+            /**
+             * Moves the front of the range forward by the required number of elements and returns the new front.
+             *
+             * Params:
+             *     x =
+             *         The number of elements to be removed from the front of the range.
+             *         It must be strictly less than the current length of the range.
+             *
+             * Returns: The new front of the range.
+             */
+            @safe public ubyte moveAt(size_t x)
+            in
+            {
+                assert(!this.empty);
+                assert(x < this.length);
+            }
+            do
+            {
+                this._x0 += x;
+                return this.front;
+            }
+
+            /// The number of element in the range, initially equal to the width of the image.
+            @nogc @property @safe public pure size_t length() const nothrow
+            {
+                return this._x1 - this._x0;
+            }
+
+            public alias opDollar = length;
+
+            invariant (this._x0 <= this._x1);
+        }
+
+        static assert(isRandomAccessRange!Result);
+        return Result(this, y);
+    }
+
+    /// Scanning a line of pixel colors in an image
+    @system unittest
+    {
+        import std.algorithm.iteration : map;
+        import std.array : array;
+        import std.range : iota;
+
+        Bitmap img = new Bitmap(100, 1, PixelFormat.Format8bppIndexed,
+                array(map!(i => Color.gray(cast(ubyte)(i * 2)))(iota(100))));
+        for (int x = 0; x < 100; x++)
+        {
+            img.setPixel(x, 0, Color.gray(cast(ubyte)(x * 2)));
+        }
+        auto row = img.scanLineIndices(0);
+        assert(!row.empty);
+        assert(row.length == 100);
+        assert(row.front == 0);
+        assert(row[0] == 0);
+        assert(row[49] == 49);
+        assert(row[99] == 99);
+        assert(row.back == 99);
+        auto cpy = row.save;
+        assert(!cpy.empty);
+        assert(cpy.length == 100);
+        assert(cpy.front == 0);
+        assert(cpy[0] == 0);
+        assert(cpy[49] == 49);
+        assert(cpy[99] == 99);
+        assert(cpy.back == 99);
+        row.popFront();
+        assert(!row.empty);
+        assert(row.length == 99);
+        assert(row.front == 1);
+        assert(row[0] == 1);
+        assert(row[48] == 49);
+        assert(row[98] == 99);
+        assert(row.back == 99);
+        ubyte c = row.moveFront();
+        assert(c == 1);
+        assert(!row.empty);
+        assert(row.length == 98);
+        assert(row.front == 2);
+        assert(row[0] == 2);
+        assert(row[47] == 49);
+        assert(row[97] == 99);
+        assert(row.back == 99);
+        row.popBack();
+        assert(!row.empty);
+        assert(row.length == 97);
+        assert(row.front == 2);
+        assert(row[0] == 2);
+        assert(row[47] == 49);
+        assert(row[96] == 98);
+        assert(row.back == 98);
+        c = row.moveBack();
+        assert(c == 98);
+        assert(!row.empty);
+        assert(row.length == 96);
+        assert(row.front == 2);
+        assert(row[0] == 2);
+        assert(row[47] == 49);
+        assert(row[95] == 97);
+        assert(row.back == 97);
+        c = row.moveAt(10);
+        assert(c == 12);
+        assert(row[0] == 12);
+        assert(row[37] == 49);
+        assert(row[85] == 97);
+        assert(row.back == 97);
+        assert(!cpy.empty);
+        assert(cpy.length == 100);
+        assert(cpy.front == 0);
+        assert(cpy[0] == 0);
+        assert(cpy[49] == 49);
+        assert(cpy[99] == 99);
+        assert(cpy.back == 99);
+        int i = 0;
+        auto cpy1 = cpy.save;
+        foreach (ubyte index; cpy)
+        {
+            assert(index == i);
+            i++;
+        }
+        assert(i == 100);
+        i = 0;
+        cpy = cpy1.save;
+        foreach (ubyte index; cpy)
+        {
+            assert(index == i);
+            i++;
+            if (i == 50)
+            {
+                break;
+            }
+        }
+        assert(i == 50);
+        cpy = cpy1.save;
+        foreach (size_t x, ubyte index; cpy)
+        {
+            assert(index == x);
+        }
+        cpy = cpy1.save;
+        foreach (size_t x, ubyte index; cpy)
+        {
+            assert(index == x);
+            if (x == 50)
+            {
+                break;
+            }
+        }
+        cpy = cpy1.save;
+        foreach (int x, ubyte index; cpy)
+        {
+            assert(index == x);
+        }
+        cpy = cpy1.save;
+        foreach (int x, ubyte index; cpy)
+        {
+            assert(index == x);
+            if (x == 50)
+            {
+                break;
+            }
+        }
+    }
+
     /// A range of Y coordinate values scanning the image from top to bottom.
     @nogc @property public pure auto yTopDown() const nothrow
     {
@@ -4258,6 +4906,134 @@ unittest
         img.bottomUp = true;
         r = img.yBottomUp;
         assert(array(r) == [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    }
+
+    /**
+     * Produces an array of colors that can be used to draw this image.
+     *
+     * Params:
+     *     maxColors =
+     *         The maximum length of the array to be returned.
+     *         It must be greater than 0.
+     *     exact = If provided, is set to whether the colors in the output array are sufficient to represent the image exactly, with no approximation.
+     *
+     * Returns:
+     *     The array of colors that has been produced.
+     *     Its length is always greater than 0 and never greater than `maxColors`.
+     *
+     * Throws:
+     *     If the image contains invalid values and its palette has a length greater than `maxColors`.
+     */
+    public Color[] palettize(size_t maxColors, out bool exact) const
+    in (maxColors > 0)
+    out (result; 0 < result.length && result.length <= maxColors)
+    {
+        exact = true;
+        if (this.indexed && this.palette.length <= maxColors)
+        {
+            return this.palette.dup;
+        }
+        size_t[Color] counts = this.counts();
+        if (counts.length <= maxColors)
+        {
+            return counts.keys();
+        }
+        exact = false;
+        Color[] centroids = new Color[maxColors];
+        centroids[0] = maxElement!(c => counts[c])(counts.byKey());
+        size_t centroidCount = 1;
+        while (centroidCount < maxColors)
+        {
+            float best = 0;
+            foreach (Color color, size_t count; counts)
+            {
+                float v = minElement(map!(c => color.distSquared(c))(centroids[0 .. centroidCount]));
+                v *= count;
+                if (v > best)
+                {
+                    best = v;
+                    centroids[centroidCount] = color;
+                }
+            }
+            centroidCount++;
+        }
+        Color[] previousCentroids = new Color[maxColors];
+        Color[][] clusters = new Color[][maxColors];
+        int attempts = 0;
+        do
+        {
+            clusters[] = [];
+            foreach (Color color; counts.byKey())
+            {
+                size_t best = minIndex!((a, b) => color.distSquared(a) < color.distSquared(b))(
+                        centroids);
+                clusters[best] ~= color;
+            }
+            swap(previousCentroids, centroids);
+            size_t i = 0;
+            while (i < clusters.length)
+            {
+                if (clusters[i] == [])
+                {
+                    clusters[i .. $ - 1] = clusters[i + 1 .. $];
+                    clusters.length--;
+                    centroids.length--;
+                }
+                else
+                {
+                    i++;
+                }
+            }
+            for (i = 0; i < centroids.length; i++)
+            {
+                size_t[] weights = array(map!(c => counts[c])(clusters[i]));
+                centroids[i] = mix(clusters[i], weights);
+            }
+            attempts++;
+        }
+        while (centroids != previousCentroids || attempts == 512);
+        return centroids;
+    }
+
+    /// ditto
+    public Color[] palettize(size_t maxColors) const
+    in (maxColors > 0)
+    out (result; 0 < result.length && result.length <= maxColors)
+    {
+        bool exact;
+        return this.palettize(maxColors, exact);
+    }
+
+    // Palettizing an image
+    unittest
+    {
+        Bitmap img1 = new Bitmap(2, 2, PixelFormat.Format1bppIndexed, [
+            Color.black, Color.white
+        ]);
+        img1.setPixel(0, 0, Color.black);
+        img1.setPixel(1, 0, Color.white);
+        img1.setPixel(0, 1, Color.white);
+        img1.setPixel(1, 1, Color.black);
+        assert(img1.palettize(2).length <= 2);
+        assert(img1.palettize(1).length <= 1);
+        Bitmap img2 = new Bitmap(2, 100, PixelFormat.Format32bppRgba);
+        for (int i = 0; i < 100; i++)
+        {
+            ubyte luma = cast(ubyte)(i * 2);
+            img2.setPixel(0, i, Color.gray(luma));
+            img2.setPixel(1, 100 - 1 - i, Color.gray(luma));
+        }
+        assert(img2.palettize(100).length <= 100);
+        assert(img2.palettize(50).length <= 50);
+        Bitmap img3 = new Bitmap(2, 100, PixelFormat.Format32bppRgba);
+        for (int i = 0; i < 100; i++)
+        {
+            ubyte luma = cast(ubyte)(i * 2);
+            img3.setPixel(0, i, Color.gray(luma));
+            img3.setPixel(1, 100 - 1 - i, Color(luma, luma, luma, 0));
+        }
+        assert(img3.palettize(100).length <= 100);
+        assert(img3.palettize(50).length <= 50);
     }
 
     /**

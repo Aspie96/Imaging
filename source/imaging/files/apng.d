@@ -41,13 +41,11 @@ private uint next2Power(uint v)
 
 private void numDen(double v, out ushort num, out ushort den)
 {
-    ushort delayNum;
-    ushort delayDen;
     double precision = 0.0000001;
     if (v <= precision)
     {
-        delayNum = 0;
-        delayDen = 0;
+        num = 0;
+        den = 0;
     }
     else
     {
@@ -55,8 +53,8 @@ private void numDen(double v, out ushort num, out ushort den)
         int rounded = cast(int) round(d100);
         if (d100 < short.max && isClose(d100 - rounded, 0, precision * 100))
         {
-            delayNum = cast(ushort) rounded;
-            delayDen = 0;
+            num = cast(ushort) rounded;
+            den = 0;
         }
         else
         {
@@ -70,8 +68,8 @@ private void numDen(double v, out ushort num, out ushort den)
                 uint pow2 = next2Power(cast(uint) ceil(v));
                 factor = (1 << 14) / pow2;
             }
-            delayNum = cast(ushort) round(v * factor);
-            delayDen = factor;
+            num = cast(ushort) round(v * factor);
+            den = factor;
         }
     }
 }
@@ -133,7 +131,7 @@ public final class ApngLoader : AnimatedImageLoader
         return this._loader.height;
     }
 
-    /// The total duration of the animation, in seconds.
+    /// The duration of the last frame whose information has been read, in seconds.
     @nogc @property @safe public pure double duration() const nothrow
     {
         return this._loader.duration;
@@ -294,6 +292,8 @@ public final class ApngFormat : AnimatedImageFormat
      *         The default static decode image the file will decode to if read as a standard PNG file.
      *         This may be null, in which case the first frame of the animation is used as the default static image.
      *         Defaults to `null`.
+     *
+     * Throws: If the animation or the given static image, if not null, is not valid.
      */
     public void save(ref File fp, const Animation anim, const Bitmap staticImage) const
     in
