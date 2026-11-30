@@ -391,6 +391,8 @@ public final class QoiFormat : SingleImageFormat
      *         Whether the alpha channel is to be included even if the image is fully opaque.
      *         It can be useful for testing purposes.
      *         It defaults to `false`.
+     *
+     * Throws: If the given image is not valid.
      */
     public void save(ref File fp, const Bitmap bmp, bool forceAlpha) const
     in (bmp !is null)

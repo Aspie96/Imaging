@@ -29,6 +29,7 @@ Advanced codecs that allow great efficiency as well as detailed format-specific 
 - The [Quite Ok Image Format](https://qoiformat.org/).
 - The [Icon Format](https://learn.microsoft.com/windows/win32/wic/ico-format-overview), supporting multiple images per file.
 - The [Animated PNG](https://wiki.mozilla.org/APNG_Specification) format, supporting animations.
+- The [Graphics Interchange Format](https://en.wikipedia.org/wiki/GIF) for static images and animations.
 
 A standard interface for codecs is provided, so that they may be registered for use, such as to link one implemented in an existing library. Codecs registered by the user are prioritized over the provided ones.
 

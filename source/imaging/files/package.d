@@ -11,6 +11,7 @@ import imaging : alignSize, Bitmap, bpp, getPixelDataSize, pixelDataAlloc, Pixel
 import imaging.extra : Animation;
 import imaging.files.apng : ApngFormat;
 import imaging.files.bmp : BmpFormat;
+import imaging.files.gif : GifFormat;
 import imaging.files.ico : IcoFormat;
 import imaging.files.png : checkAnimated, PngFormat, pngSignature;
 import imaging.files.qoi : QoiFormat;
@@ -258,7 +259,7 @@ public interface AnimatedImageLoader : ImageLoader
     /// The height of the frames in the file.
     @nogc @property @safe pure int height() const nothrow;
 
-    /// The total duration of the animation, in seconds.
+    /// The duration of the last frame whose information has been read, in seconds.
     @nogc @property @safe pure double duration() const nothrow;
 
     /**
@@ -323,19 +324,19 @@ public abstract class ImageFormat
     {
         if (SingleImageFormat f = cast(SingleImageFormat) format)
         {
-            SingleImageFormat._registered ~= [f];
+            SingleImageFormat._registered ~= f;
         }
         else if (MultiImageFormat f = cast(MultiImageFormat) format)
         {
-            MultiImageFormat._registered ~= [f];
+            MultiImageFormat._registered ~= f;
         }
         else
         {
             AnimatedImageFormat f = cast(AnimatedImageFormat) format;
             assert(f !is null);
-            AnimatedImageFormat._registered ~= [f];
+            AnimatedImageFormat._registered ~= f;
         }
-        _registered ~= [format];
+        _registered ~= format;
     }
 
     /**
@@ -356,7 +357,7 @@ public abstract class ImageFormat
     public static ImageFormat format(ref File fp)
     {
         ubyte[16] bytes;
-        ubyte[] head = fp.rawRead(bytes[]);
+        ubyte[] head = fp.rawRead(bytes);
         fp.seek(-(cast(int) head.length), SEEK_CUR);
         ImageFormat f = findRegistered(_registered, head);
         if (f !is null)
@@ -446,6 +447,11 @@ public abstract class ImageFormat
     {
         return ApngFormat.instance();
     }
+
+    @safe public static GifFormat gif() nothrow
+    {
+        return GifFormat.instance();
+    }
 }
 
 /**
@@ -527,7 +533,7 @@ public abstract class SingleImageFormat : ImageFormat
     public static SingleImageFormat format(ref File fp)
     {
         ubyte[16] bytes;
-        ubyte[] head = fp.rawRead(bytes[]);
+        ubyte[] head = fp.rawRead(bytes);
         fp.seek(-(cast(int) head.length), SEEK_CUR);
         return format(head);
     }
@@ -567,6 +573,8 @@ public abstract class SingleImageFormat : ImageFormat
      *     bmp =
      *         The image to be exported.
      *         It cannot be null.
+     *
+     * Throws: If the given image cannot be saved in this format.
      */
     public abstract void save(ref File fp, const Bitmap bmp) const
     in (bmp !is null);
@@ -643,7 +651,7 @@ public abstract class MultiImageFormat : ImageFormat
     public static MultiImageFormat format(ref File fp)
     {
         ubyte[16] bytes;
-        ubyte[] head = fp.rawRead(bytes[]);
+        ubyte[] head = fp.rawRead(bytes);
         fp.seek(-(cast(int) head.length), SEEK_CUR);
         return format(head);
     }
@@ -660,6 +668,8 @@ public abstract class MultiImageFormat : ImageFormat
      *     bitmaps =
      *         The images to be saved.
      *         There must be at least one image and no null values.
+     *
+     * Throws: If the given sequence of images cannot be saved in this format.
      */
     public void save(R)(ref File fp, const R bitmaps) const 
             if (!is(R == Bitmap[]) && isIterable!R && !isInfinite!R && is(ForeachType!R == Bitmap))
@@ -725,6 +735,10 @@ public abstract class AnimatedImageFormat : ImageFormat
         {
             return ApngFormat.instance();
         }
+        if (head[0 .. 6] == "GIF87a" || head[0 .. 6] == "GIF89a")
+        {
+            return GifFormat.instance();
+        }
         return null;
     }
 
@@ -736,8 +750,7 @@ public abstract class AnimatedImageFormat : ImageFormat
      *         The beginning of the file.
      *         This should be the first 16 bytes of the file if the file is at least 16 bytes long and the while file if it isn't.
      *
-     * Returns:
-     *         The found animated-image format, if any, `null` otherwise.
+     * Returns: The found animated-image format, if any, `null` otherwise.
      */
     public static AnimatedImageFormat format(const ubyte[] head)
     {
@@ -769,7 +782,7 @@ public abstract class AnimatedImageFormat : ImageFormat
     public static AnimatedImageFormat format(ref File fp)
     {
         ubyte[16] bytes;
-        ubyte[] head = fp.rawRead(bytes[]);
+        ubyte[] head = fp.rawRead(bytes);
         fp.seek(-(cast(int) head.length), SEEK_CUR);
         return format(head);
     }
@@ -786,6 +799,8 @@ public abstract class AnimatedImageFormat : ImageFormat
      *     animation =
      *         The animation to be exported.
      *         It cannot be null.
+     *
+     * Throws: If the given animation cannot be saved in this format.
      */
     public abstract void save(ref File fp, const Animation animation) const
     in (animation !is null);

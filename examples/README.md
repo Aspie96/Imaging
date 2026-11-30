@@ -36,6 +36,7 @@ The images and collections in (the repository for) the [`images`](./images/) dir
 
 - The [`images/apng`](./images/apng/) directory contains all examples from the [APNG tests](https://philip.html5.org/tests/apng/tests.html) page.
 - The [`images/bmpsuite`](./images/bmpsuite/) directory is from [BMP Suite](https://entropymine.com/jason/bmpsuite/), version 2.8. While the program that generates these images is under the GNU GPL, version 3 or later, the images themselves are expressly in the public domain.
+- The [`gif-test-suite`](./images/gif-test-suite/) directory is from [GIF test suite](https://github.com/peterdn/gif-test-suite), under the [2-Clause BSD License](https://github.com/peterdn/gif-test-suite/blob/main/LICENSE).
 - The [`images/PngSuite`](./images/PngSuite/) directory is from [PngSuite](http://schaik.com/pngsuite/) by Willem van Schaik.
 - The [`images/qoi_test_images`](./images/qoi_test_images/) directory is from the [Quite OK Image Format](https://qoiformat.org/) website by Dominic Szablewski.
 - The [`d3.png`](./d3.png) image and the corresponding [`dlogo.svg`](./dlogo.svg) vectorized version display D-Man, the mascot of the D programming language.

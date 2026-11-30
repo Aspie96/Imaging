@@ -24,7 +24,7 @@ import std.ascii : isAlpha;
 import std.conv : to;
 import std.exception : assumeUnique, enforce;
 import std.range : iota;
-import std.stdio : File, SEEK_CUR, SEEK_SET;
+import std.stdio : File, SEEK_CUR;
 import std.traits : EnumMembers, isArray;
 import std.typecons : Nullable, nullable;
 import std.zlib : compress, crc32, uncompress, ZlibException;
@@ -229,7 +229,7 @@ private size_t maxCompressedSize(size_t originalSize)
  *     `true` has been found to be animated.
  *     `false` otherwise.
  */
-public bool checkAnimated(ref File fp, bool afterSignature, int maxChunks = 1024)
+public bool checkAnimated(ref File fp, bool afterSignature, int maxChunks = 8192)
 {
     ulong s = fp.tell;
     if (!afterSignature)
@@ -237,7 +237,7 @@ public bool checkAnimated(ref File fp, bool afterSignature, int maxChunks = 1024
         ubyte[8] signature;
         if (fp.rawRead(signature[]) != pngSignature)
         {
-            fp.seek(s, SEEK_SET);
+            fp.seek(s);
             return false;
         }
     }
@@ -246,29 +246,29 @@ public bool checkAnimated(ref File fp, bool afterSignature, int maxChunks = 1024
         ChunkHeader ch;
         if (fp.rawRead((&ch)[0 .. 1]).length != 1)
         {
-            fp.seek(s, SEEK_SET);
+            fp.seek(s);
             return false;
         }
         ch = beConv(ch);
         if (ch.type == "acTL")
         {
-            fp.seek(s, SEEK_SET);
+            fp.seek(s);
             return true;
         }
         if (ch.type == "IDAT")
         {
-            fp.seek(s, SEEK_SET);
+            fp.seek(s);
             return false;
         }
         ulong p = fp.tell;
         fp.seek(ch.length + 4, SEEK_CUR);
         if (fp.tell - p != ch.length + 4)
         {
-            fp.seek(s, SEEK_SET);
+            fp.seek(s);
             return false;
         }
     }
-    fp.seek(s, SEEK_SET);
+    fp.seek(s);
     return false;
 }
 
@@ -313,7 +313,6 @@ package(imaging.files) struct BasePngLoader(bool Animated)
 
     private bool parseInitialInfo()
     {
-        this._state = LoadState.Invalid;
         ubyte[8] signature;
         if (this._fp.rawRead(signature[]) != pngSignature)
         {
@@ -350,20 +349,22 @@ package(imaging.files) struct BasePngLoader(bool Animated)
         }
     }
 
-    package(imaging.files) this(ref File fp, ImageFormat format, int maxChunks = 1024)
+    package(imaging.files) this(ref File fp, ImageFormat format, int maxChunks = 8192)
     {
         this._fp = fp;
         this._format = format;
         this._maxChunks = maxChunks;
         static if (Animated)
         {
+            this._state = LoadState.Invalid;
             this._animated = false;
             this._sequenceNumber = 0;
             this._frameIndex = 0;
-            if (this.parseInitialInfo())
+            if (!this.parseInitialInfo())
             {
-                this._state = LoadState.BeforeInfo;
+                return this.end();
             }
+            this._state = LoadState.BeforeInfo;
         }
         else
         {
@@ -410,12 +411,27 @@ package(imaging.files) struct BasePngLoader(bool Animated)
         }
     }
 
+    private void end()
+    {
+        this._seen = null;
+        this._palette = [];
+        this._imgData = [];
+        this._rawData = [];
+    }
+
+    private T end(T)(T val)
+    {
+        this.end();
+        return val;
+    }
+
     package(imaging.files) Nullable!ImageInfo nextInfo()
     in (this.state == LoadState.BeforeInfo || this.state == LoadState.BeforeImage)
     {
+        this._state = LoadState.Invalid;
+        Nullable!ImageInfo res = Nullable!ImageInfo();
         static if (Animated)
         {
-            this._state = LoadState.Invalid;
             if (this._animated && (this._frameIndex != 0 || !this._seen.get("fcTL", false)))
             {
                 bool loop;
@@ -424,13 +440,13 @@ package(imaging.files) struct BasePngLoader(bool Animated)
                     ChunkHeader ch;
                     if (this._fp.rawRead((&ch)[0 .. 1]).length != 1)
                     {
-                        return Nullable!ImageInfo();
+                        return this.end(res);
                     }
                     ch = beConv(ch);
                     loop = ch.type != "fcTL";
                     if (!this.processChunk(ch))
                     {
-                        return Nullable!ImageInfo();
+                        return this.end(res);
                     }
                 }
                 while (loop);
@@ -440,11 +456,12 @@ package(imaging.files) struct BasePngLoader(bool Animated)
         {
             if (!this.parseInitialInfo())
             {
-                return Nullable!ImageInfo();
+                return this.end(res);
             }
         }
         this._state = LoadState.BeforeImage;
-        return nullable(this._info);
+        res = nullable(this._info);
+        return res;
     }
 
     private bool skipChunk(ChunkType type, uint length)
@@ -1035,7 +1052,7 @@ package(imaging.files) struct BasePngLoader(bool Animated)
             this.nextInfo();
             if (this.state == LoadState.Invalid)
             {
-                return null;
+                return this.end(null);
             }
         }
         assert(this.state == LoadState.BeforeImage);
@@ -1081,8 +1098,7 @@ package(imaging.files) struct BasePngLoader(bool Animated)
                     7)));
             if (!this.readRawData())
             {
-                this._rawData = null;
-                return null;
+                return this.end(null);
             }
             assert(sum(map!(i => rowLengths[i] * rowCounts[i])(iota(0, 7))) == width * height);
             ubyte[][7] subImages;
@@ -1099,7 +1115,7 @@ package(imaging.files) struct BasePngLoader(bool Animated)
             {
                 if (!this.unfilter(subImages[i], rowSizes[i], rowCounts[i]))
                 {
-                    return null;
+                    return this.end(null);
                 }
             }
             ubyte[] unlaced = new ubyte[(rowSize + 1) * height];
@@ -1146,11 +1162,11 @@ package(imaging.files) struct BasePngLoader(bool Animated)
             this._uncompressedSize = (rowSize + 1) * height;
             if (!this.readRawData())
             {
-                return null;
+                return this.end(null);
             }
             if (!this.unfilter(this._rawData, rowSize, height))
             {
-                return null;
+                return this.end(null);
             }
             unfilteredData = this._rawData;
             this._rawData = null;
@@ -1351,19 +1367,20 @@ package(imaging.files) struct BasePngLoader(bool Animated)
                         ChunkHeader ch;
                         if (this._fp.rawRead((&ch)[0 .. 1]).length != 1)
                         {
-                            return null;
+                            return this.end(null);
                         }
                         ch = beConv(ch);
                         if (ch.type == "fcTL")
                         {
-                            return null;
+                            return this.end(null);
                         }
                         if (!this.processChunk(ch))
                         {
-                            return null;
+                            return this.end(null);
                         }
                     }
                     while (!this._fileEnd);
+                    this.end();
                     this._state = LoadState.End;
                 }
                 else
@@ -1388,11 +1405,13 @@ package(imaging.files) struct BasePngLoader(bool Animated)
             }
             else
             {
+                this.end();
                 this._state = LoadState.End;
             }
         }
         else
         {
+            this.end();
             this._state = LoadState.End;
         }
         return bmp;
@@ -1422,7 +1441,7 @@ package(imaging.files) struct BasePngLoader(bool Animated)
                 ubyte[8] signature;
                 if (this._fp.rawRead(signature[]) != pngSignature)
                 {
-                    return;
+                    return this.end();
                 }
             }
             for (int i = 0; i < this._maxChunks; i++)
@@ -1430,12 +1449,12 @@ package(imaging.files) struct BasePngLoader(bool Animated)
                 ChunkHeader ch;
                 if (this._fp.rawRead((&ch)[0 .. 1]).length != 1)
                 {
-                    return;
+                    return this.end();
                 }
                 ch = beConv(ch);
                 if (!this.skipChunk(ch.type, ch.length))
                 {
-                    return;
+                    return this.end();
                 }
                 if (ch.type == "IEND")
                 {
@@ -1443,6 +1462,7 @@ package(imaging.files) struct BasePngLoader(bool Animated)
                     {
                         this._state = LoadState.End;
                     }
+                    return this.end();
                     return;
                 }
             }
@@ -1702,6 +1722,8 @@ public final class PngFormat : SingleImageFormat
      *     bmp =
      *         The image to be exported.
      *         It cannot be null.
+     *
+     * Throws: If the given image is not valid.
      */
     public override void save(ref File fp, const Bitmap bmp) const
     in (bmp !is null)
