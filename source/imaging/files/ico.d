@@ -948,7 +948,7 @@ public final class IcoFormat : MultiImageFormat
     }
 
     /**
-     * Exports the given images to the given file.
+     * Exports the given images to a file.
      * After the operation, the given file pointer is set to the end of the written data (also the end of the file).
      *
      * Params:
@@ -995,7 +995,7 @@ public final class IcoFormat : MultiImageFormat
             middleOpacity[i] = false;
             if (!opaque[i])
             {
-                middleOpacity[i] = !alwaysOpaque(bitmaps[i].pixelFormat)
+                middleOpacity[i] = !bitmaps[i].pixelFormat.alwaysOpaque
                     && bitmaps[i].checkAll(c => c.a != 0 && c.a != 255);
             }
             int paletteSize;

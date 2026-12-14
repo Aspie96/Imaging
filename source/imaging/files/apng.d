@@ -277,7 +277,7 @@ public final class ApngFormat : AnimatedImageFormat
     }
 
     /**
-     * Exports the given animation to the given file.
+     * Exports the given animation to a file.
      * After the operation, the given file pointer is set to the end of the written data (also the end of the file).
      *
      * Params:

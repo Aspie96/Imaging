@@ -376,7 +376,7 @@ public final class QoiFormat : SingleImageFormat
     }
 
     /**
-     * Exports the given image to the given Quite Ok Image Format file.
+     * Exports the given image to a Quite Ok Image Format file.
      * After the operation, the given file pointer is set to the end of the written data (also the end of the file).
      *
      * Params:

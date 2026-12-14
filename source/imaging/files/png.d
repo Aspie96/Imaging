@@ -1463,7 +1463,6 @@ package(imaging.files) struct BasePngLoader(bool Animated)
                         this._state = LoadState.End;
                     }
                     return this.end();
-                    return;
                 }
             }
         }
@@ -1711,7 +1710,7 @@ public final class PngFormat : SingleImageFormat
     }
 
     /**
-     * Exports the given image to the given Portable Network Graphics file.
+     * Exports the given image to a Portable Network Graphics file.
      * After the operation, the given file pointer is set to the end of the written data (also the end of the file).
      *
      * Params:

@@ -562,7 +562,7 @@ public abstract class SingleImageFormat : ImageFormat
     }
 
     /**
-     * Exports the given image to the given file in this format.
+     * Exports the given image to a file in this format.
      * After the operation, the given file pointer is set to the end of the written data (also the end of the file).
      *
      * Params:
@@ -657,7 +657,7 @@ public abstract class MultiImageFormat : ImageFormat
     }
 
     /**
-     * Exports the given images to the given file.
+     * Exports the given images to a file.
      * After the operation, the given file pointer is set to the end of the written data (also the end of the file).
      *
      * Params:

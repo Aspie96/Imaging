@@ -22,7 +22,7 @@ module imaging;
 import std.algorithm.comparison : among;
 import std.algorithm.iteration : map, sum;
 import std.algorithm.mutation : reverse, swap, swapRanges;
-import std.algorithm.searching : all, maxElement, maxIndex, minElement, minIndex;
+import std.algorithm.searching : all, maxElement, maxIndex, minElement;
 import std.array : array;
 import std.bitmanip : swapEndian;
 import std.exception : assumeWontThrow, enforce;
@@ -773,6 +773,7 @@ do
     float totalWeight = 0;
     float[4] rgba;
     rgba[] = 0;
+    // See: https://www.digitalmars.com/d/archives/digitalmars/D/bugs/Issue_24674_New_lockstep_should_be_working_with_nogc_and_142269.html
     foreach (const Color color, const float weight; zip(colors, weights))
     {
         float alpha = color.a / 255.0F;
@@ -880,8 +881,8 @@ public interface Image(T)
     }
 }
 
-@nogc private void copyBitsBuffer(ubyte* dest, size_t destOffset,
-        const(ubyte)* src, size_t srcOffset, size_t length) nothrow
+@nogc private void copyBitsBuffer(ubyte* dest, ulong destOffset,
+        const(ubyte)* src, ulong srcOffset, ulong length) nothrow
 {
     if (length != 0)
     {
@@ -893,20 +894,22 @@ public interface Image(T)
         {
             for (int i = 0; i < length; i++)
             {
-                ubyte val = cast(ubyte)(((src[(srcOffset + i) / 8] >> (7 - (srcOffset + i) % 8)) & 1) << (
+                ubyte val = cast(ubyte)(
+                        ((src[cast(size_t)((srcOffset + i) / 8)] >> (7 - (srcOffset + i) % 8)) & 1) << (
                         7 - (destOffset + i) % 8));
-                dest[(destOffset + i) / 8] = (
-                        dest[(destOffset + i) / 8] & ~(1 << (7 - (destOffset + i) % 8))) | val;
+                dest[cast(size_t)((destOffset + i) / 8)] = (
+                        dest[cast(size_t)((destOffset + i) / 8)] & ~(1 << (7 - (destOffset + i) % 8)))
+                    | val;
             }
         }
         int bits = (length - 8 + destOffset) % 8;
-        size_t bytes = (length - 8 + destOffset) / 8;
+        size_t bytes = cast(size_t)((length - 8 + destOffset) / 8);
         if (destOffset < srcOffset)
         {
-            size_t shift = srcOffset - destOffset;
+            ulong shift = srcOffset - destOffset;
             dest[0] = (dest[0] & 0xFF << (8 - destOffset)) | (
                     0xFF >> destOffset & (src[0] << shift | src[1] >> (8 - shift)));
-            for (int i = 1; i <= bytes; i++)
+            for (size_t i = 1; i <= bytes; i++)
             {
                 dest[i] = cast(ubyte)(src[i] << shift | src[i + 1] >> (8 - shift));
             }
@@ -929,12 +932,12 @@ public interface Image(T)
             {
                 ubyte val = src[0] & 0xFF >> srcOffset;
                 dest[0] = dest[0] & 0xFF << (8 - srcOffset) | val;
-                middleBytes = (length + srcOffset - 8) / 8;
-                rightBits = length + srcOffset - 8 - middleBytes * 8;
+                middleBytes = cast(size_t)((length + srcOffset - 8) / 8);
+                rightBits = cast(size_t)(length + srcOffset - 8 - middleBytes * 8);
             }
             else
             {
-                middleBytes = length / 8;
+                middleBytes = cast(size_t)(length / 8);
                 rightBits = length % 8;
             }
             if (middleBytes > 0)
@@ -951,7 +954,7 @@ public interface Image(T)
         }
         else
         {
-            size_t shift = destOffset - srcOffset;
+            ulong shift = destOffset - srcOffset;
             dest[0] = (dest[0] & 0xFF << (8 - destOffset)) | (0xFF >> destOffset & src[0] >> shift);
             for (int i = 1; i <= bytes; i++)
             {
@@ -971,11 +974,11 @@ public interface Image(T)
     }
 }
 
-private void flipBits(ubyte* buffer, size_t offset, size_t length, bool[] bits = null)
+private void flipBits(ubyte* buffer, ulong offset, size_t length, bool[] bits = null)
 {
     buffer += offset / 8;
     offset %= 8;
-    size_t bytes = (offset + length + 7) / 8;
+    size_t bytes = cast(size_t)((offset + length + 7) / 8);
     if (bits == null)
     {
         bits = new bool[bytes * 8];
@@ -987,7 +990,7 @@ private void flipBits(ubyte* buffer, size_t offset, size_t length, bool[] bits =
             bits[i * 8 + j] = buffer[i] >> (7 - j) & 1;
         }
     }
-    reverse(bits[offset .. offset + length]);
+    reverse(bits[cast(size_t) offset .. cast(size_t)(offset + length)]);
     for (size_t i = 0; i < bytes; i++)
     {
         ubyte val = 0;
@@ -999,7 +1002,7 @@ private void flipBits(ubyte* buffer, size_t offset, size_t length, bool[] bits =
     }
 }
 
-@nogc private void fillBitsBuffer(ubyte* buffer, size_t offset, size_t length, bool value) nothrow
+@nogc private void fillBitsBuffer(ubyte* buffer, ulong offset, ulong length, bool value) nothrow
 {
     if (length != 0)
     {
@@ -1011,11 +1014,11 @@ private void flipBits(ubyte* buffer, size_t offset, size_t length, bool[] bits =
             {
                 if (value)
                 {
-                    buffer[(offset + i) / 8] |= 1 << (7 - (offset + i) % 8);
+                    buffer[cast(size_t)((offset + i) / 8)] |= 1 << (7 - (offset + i) % 8);
                 }
                 else
                 {
-                    buffer[(offset + i) / 8] &= ~(1 << (7 - (offset + i) % 8));
+                    buffer[cast(size_t)((offset + i) / 8)] &= ~(1 << (7 - (offset + i) % 8));
                 }
             }
         }
@@ -1027,13 +1030,13 @@ private void flipBits(ubyte* buffer, size_t offset, size_t length, bool[] bits =
             {
                 buffer[0] = (buffer[0] & 0xFF << leftBits) | (bvalue & 0xFF >> (8 - leftBits));
             }
-            size_t bytes = (length - leftBits) / 8;
+            size_t bytes = cast(size_t)((length - leftBits) / 8);
             buffer[leftBits > 0 .. (leftBits > 0) + bytes] = bvalue;
             int rightBits = (length - leftBits) % 8;
             if (rightBits > 0)
             {
-                buffer[(leftBits > 0) + bytes] = (bvalue & 0xFF << (8 - rightBits)) | (
-                        buffer[(leftBits > 0) + bytes] & 0xFF >> rightBits);
+                buffer[cast(size_t)((leftBits > 0) + bytes)] = (bvalue & 0xFF << (8 - rightBits)) | (
+                        buffer[cast(size_t)((leftBits > 0) + bytes)] & 0xFF >> rightBits);
             }
         }
     }
@@ -1134,13 +1137,17 @@ do
     final switch (pixelFormat.bpp)
     {
     case 1, 4, 8:
-        return new ubyte[(cast(ulong) stride) * height];
+        assert((cast(ulong) stride) * (cast(ulong) height) == stride * height);
+        return new ubyte[stride * height];
     case 16:
-        return new ushort[(cast(ulong) width) * height];
+        assert((cast(ulong) width) * (cast(ulong) height) == width * height);
+        return new ushort[width * height];
     case 24:
-        return new ubyte[(cast(ulong) stride) * height];
+        assert((cast(ulong) stride) * (cast(ulong) height) == stride * height);
+        return new ubyte[stride * height];
     case 32:
-        return new uint[(cast(ulong) width) * height];
+        assert((cast(ulong) width) * (cast(ulong) height) == width * height);
+        return new uint[width * height];
     }
 }
 
@@ -1471,26 +1478,26 @@ unittest
         return this.pixelFormat.indexed;
     }
 
-    @system private ubyte readIndex(const void* ptr, size_t x) const
+    @system private ubyte readIndex(const void* ptr, ulong x) const
     in (this.indexed)
     {
         switch (this.pixelFormat)
         {
         case PixelFormat.Format1bppIndexed:
-            bool bit = ((cast(ubyte*) ptr)[x / 8]) >> (7 - x % 8) & 1;
+            bool bit = ((cast(ubyte*) ptr)[cast(size_t)(x / 8)]) >> (7 - x % 8) & 1;
             return bit;
         case PixelFormat.Format4bppIndexed:
-            ubyte index = ((cast(ubyte*) ptr)[x / 2]) >> ((1 - x % 2) * 4) & 0xF;
+            ubyte index = ((cast(ubyte*) ptr)[cast(size_t)(x / 2)]) >> ((1 - x % 2) * 4) & 0xF;
             return index;
         case PixelFormat.Format8bppIndexed:
-            ubyte index = (cast(ubyte*) ptr)[x];
+            ubyte index = (cast(ubyte*) ptr)[cast(size_t) x];
             return index;
         default:
             assert(0);
         }
     }
 
-    @system private Color readColor(const void* ptr, size_t x) const
+    @system private Color readColor(const void* ptr, ulong x) const
     {
         final switch (this.pixelFormat)
         {
@@ -1500,10 +1507,10 @@ unittest
             enforce(index < this.palette.length);
             return this.palette[index];
         case PixelFormat.Format8bppGray:
-            ubyte gray = (cast(ubyte*) ptr)[x];
+            ubyte gray = (cast(ubyte*) ptr)[cast(size_t) x];
             return Color(gray, gray, gray);
         case PixelFormat.Format16bppRgb555:
-            ushort val = (cast(ushort*) ptr)[x];
+            ushort val = (cast(ushort*) ptr)[cast(size_t) x];
             ubyte r = val >> 10 & 0b11111;
             r = cast(ubyte)(r << 3 | r >> 2);
             ubyte g = val >> 5 & 0b11111;
@@ -1512,7 +1519,7 @@ unittest
             b = cast(ubyte)(b << 3 | b >> 2);
             return Color(r, g, b);
         case PixelFormat.Format16bppRgb565:
-            ushort val = (cast(ushort*) ptr)[x];
+            ushort val = (cast(ushort*) ptr)[cast(size_t) x];
             ubyte r = val >> 11 & 0b11111;
             r = (r << 3 | r >> 2) & 0xFF;
             ubyte g = val >> 5 & 0b111111;
@@ -1521,24 +1528,24 @@ unittest
             b = (b << 3 | b >> 2) & 0xFF;
             return Color(r, g, b);
         case PixelFormat.Format24bppRgbLE:
-            ubyte[3] bgr = (cast(ubyte[3]*) ptr)[x];
+            ubyte[3] bgr = (cast(ubyte[3]*) ptr)[cast(size_t) x];
             return Color(bgr[2], bgr[1], bgr[0]);
         case PixelFormat.Format24bppRgbBE:
-            ubyte[3] rgb = (cast(ubyte[3]*) ptr)[x];
+            ubyte[3] rgb = (cast(ubyte[3]*) ptr)[cast(size_t) x];
             return Color(rgb[0], rgb[1], rgb[2]);
         case PixelFormat.Format32bppXrgb:
-            uint xrgb = (cast(uint*) ptr)[x];
+            uint xrgb = (cast(uint*) ptr)[cast(size_t) x];
             uint rgba = xrgb << 8 | 0xFF;
             return Color(rgba);
         case PixelFormat.Format32bppArgb:
-            uint argb = (cast(uint*) ptr)[x];
+            uint argb = (cast(uint*) ptr)[cast(size_t) x];
             uint rgba = argb << 8 | argb >> 24;
             return Color(rgba);
         case PixelFormat.Format32bppRgba:
-            uint rgba = (cast(uint*) ptr)[x];
+            uint rgba = (cast(uint*) ptr)[cast(size_t) x];
             return Color(rgba);
         case flipEndian(PixelFormat.Format16bppRgb555):
-            ushort val = (cast(ushort*) ptr)[x];
+            ushort val = (cast(ushort*) ptr)[cast(size_t) x];
             ubyte r = val >> 2 & 0b11111;
             r = (r << 3 | r >> 2) & 0xFF;
             ubyte g = (val << 3 & 0b11000) | (val >> 13 & 0b00111);
@@ -1547,7 +1554,7 @@ unittest
             b = (b << 3 | b >> 2) & 0xFF;
             return Color(r, g, b);
         case flipEndian(PixelFormat.Format16bppRgb565):
-            ushort val = (cast(ushort*) ptr)[x];
+            ushort val = (cast(ushort*) ptr)[cast(size_t) x];
             ubyte r = val >> 3 & 0b11111;
             r = (r << 3 | r >> 2) & 0xFF;
             ubyte g = val << 3 & 0b111000 | val >> 13 & 0b000111;
@@ -1556,20 +1563,20 @@ unittest
             b = (b << 3 | b >> 2) & 0xFF;
             return Color(r, g, b);
         case flipEndian(PixelFormat.Format32bppXrgb):
-            uint bgrx = (cast(uint*) ptr)[x];
+            uint bgrx = (cast(uint*) ptr)[cast(size_t) x];
             ubyte r = bgrx >> 8 & 0xFF;
             ubyte g = bgrx >> 16 & 0xFF;
             ubyte b = bgrx >> 24;
             return Color(r, g, b);
         case flipEndian(PixelFormat.Format32bppArgb):
-            uint bgra = (cast(uint*) ptr)[x];
+            uint bgra = (cast(uint*) ptr)[cast(size_t) x];
             ubyte a = bgra & 0xFF;
             ubyte r = bgra >> 8 & 0xFF;
             ubyte g = bgra >> 16 & 0xFF;
             ubyte b = bgra >> 24;
             return Color(r, g, b, a);
         case flipEndian(PixelFormat.Format32bppRgba):
-            uint abgr = (cast(uint*) ptr)[x];
+            uint abgr = (cast(uint*) ptr)[cast(size_t) x];
             ubyte r = abgr & 0xFF;
             ubyte g = abgr >> 8 & 0xFF;
             ubyte b = abgr >> 16 & 0xFF;
@@ -1587,11 +1594,22 @@ unittest
                 return i;
             }
         }
-        return cast(ubyte) minIndex!((a, b) => color.distSquared(a) < color.distSquared(b))(palette);
+        int minDist = int.max;
+        ubyte bestI;
+        for (ubyte i = 0; i < palette.length; i++)
+        {
+            int dist = color.distSquared(palette[i]);
+            if (dist < minDist)
+            {
+                bestI = i;
+                minDist = dist;
+            }
+        }
+        return bestI;
     }
 
     @nogc @system private static void writeColor(PixelFormat pixelFormat,
-            const Color[] palette, void* ptr, size_t x, Color color) nothrow
+            const Color[] palette, void* ptr, ulong x, Color color) nothrow
     {
         final switch (pixelFormat)
         {
@@ -1599,88 +1617,88 @@ unittest
             ubyte bit = colorIndex(palette, color);
             if (bit)
             {
-                (cast(ubyte*) ptr)[x / 8] |= 1 << (7 - x % 8);
+                (cast(ubyte*) ptr)[cast(size_t)(x / 8)] |= 1 << (7 - x % 8);
             }
             else
             {
-                (cast(ubyte*) ptr)[x / 8] &= ~(1 << (7 - x % 8));
+                (cast(ubyte*) ptr)[cast(size_t)(x / 8)] &= ~(1 << (7 - x % 8));
             }
             break;
         case PixelFormat.Format4bppIndexed:
             ubyte index = colorIndex(palette, color);
-            ubyte vals = (cast(ubyte*) ptr)[x / 2];
+            ubyte vals = (cast(ubyte*) ptr)[cast(size_t)(x / 2)];
             vals &= ~(1 << ((1 - x % 2) * 4));
             vals |= index << ((1 - x % 2) * 4);
-            (cast(ubyte*) ptr)[x / 2] = vals;
+            (cast(ubyte*) ptr)[cast(size_t)(x / 2)] = vals;
             break;
         case PixelFormat.Format8bppIndexed:
             ubyte index = colorIndex(palette, color);
-            (cast(ubyte*) ptr)[x] = index;
+            (cast(ubyte*) ptr)[cast(size_t) x] = index;
             break;
         case PixelFormat.Format8bppGray:
-            (cast(ubyte*) ptr)[x] = color.luma;
+            (cast(ubyte*) ptr)[cast(size_t) x] = color.luma;
             break;
         case PixelFormat.Format16bppRgb555:
             ubyte r = color.r >> 3;
             ubyte g = color.g >> 3;
             ubyte b = color.b >> 3;
             ushort rgb = cast(ushort)(r << 10 | g << 5 | b);
-            (cast(ushort*) ptr)[x] = rgb;
+            (cast(ushort*) ptr)[cast(size_t) x] = rgb;
             break;
         case PixelFormat.Format16bppRgb565:
             ubyte r = color.r >> 3;
             ubyte g = color.g >> 2;
             ubyte b = color.b >> 3;
             ushort rgb = cast(ushort)(r << 11 | g << 5 | b);
-            (cast(ushort*) ptr)[x] = rgb;
+            (cast(ushort*) ptr)[cast(size_t) x] = rgb;
             break;
         case PixelFormat.Format24bppRgbLE:
-            (cast(ubyte[3]*) ptr)[x] = [color.b, color.g, color.r];
+            (cast(ubyte[3]*) ptr)[cast(size_t) x] = [color.b, color.g, color.r];
             break;
         case PixelFormat.Format24bppRgbBE:
-            (cast(ubyte[3]*) ptr)[x] = [color.r, color.g, color.b];
+            (cast(ubyte[3]*) ptr)[cast(size_t) x] = [color.r, color.g, color.b];
             break;
         case PixelFormat.Format32bppXrgb:
             uint xrgb = 0xFF << 24 | color.rgba >> 8;
-            (cast(uint*) ptr)[x] = xrgb;
+            (cast(uint*) ptr)[cast(size_t) x] = xrgb;
             break;
         case PixelFormat.Format32bppArgb:
             uint argb = color.a << 24 | color.rgba >> 8;
-            (cast(uint*) ptr)[x] = argb;
+            (cast(uint*) ptr)[cast(size_t) x] = argb;
             break;
         case PixelFormat.Format32bppRgba:
-            (cast(uint*) ptr)[x] = color.rgba;
+            (cast(uint*) ptr)[cast(size_t) x] = color.rgba;
             break;
         case flipEndian(PixelFormat.Format16bppRgb555):
             ubyte r = color.r >> 3;
             ubyte g = color.g >> 3;
             ubyte b = color.b >> 3;
             ushort val = cast(ushort)(g << 13 | b << 8 | r << 2 | g >> 3);
-            (cast(ushort*) ptr)[x] = val;
+            (cast(ushort*) ptr)[cast(size_t) x] = val;
             break;
         case flipEndian(PixelFormat.Format16bppRgb565):
             ubyte r = color.r >> 3;
             ubyte g = color.g >> 2;
             ubyte b = color.b >> 3;
             ushort val = cast(ushort)(g << 13 | b << 8 | r << 3 | g >> 3);
-            (cast(ushort*) ptr)[x] = val;
+            (cast(ushort*) ptr)[cast(size_t) x] = val;
             break;
         case flipEndian(PixelFormat.Format32bppXrgb):
             uint bgrx = color.b << 24 | color.g << 16 | color.r << 8 | 0xFF;
-            (cast(uint*) ptr)[x] = bgrx;
+            (cast(uint*) ptr)[cast(size_t) x] = bgrx;
             break;
         case flipEndian(PixelFormat.Format32bppArgb):
             uint bgra = color.b << 24 | color.g << 16 | color.r << 8 | color.a;
-            (cast(uint*) ptr)[x] = bgra;
+            (cast(uint*) ptr)[cast(size_t) x] = bgra;
             break;
         case flipEndian(PixelFormat.Format32bppRgba):
             uint abgr = color.a << 24 | color.b << 16 | color.g << 8 | color.r;
-            (cast(uint*) ptr)[x] = abgr;
+            (cast(uint*) ptr)[cast(size_t) x] = abgr;
             break;
         }
     }
 
-    @nogc @system private void writeColor(void* ptr, size_t x, Color color) nothrow
+    @nogc @system private void writeColor(void* ptr, ulong x, Color color) nothrow
     {
         writeColor(this.pixelFormat, this.palette, ptr, x, color);
     }
@@ -2112,7 +2130,7 @@ unittest
      */
     public bool opaque() const
     {
-        return alwaysOpaque(this.pixelFormat) || this.checkAll(c => c.a == 255);
+        return this.pixelFormat.alwaysOpaque || this.checkAll(c => c.a == 255);
     }
 
     /// Checking whether an image is fully opaque through [opaque]
@@ -2290,7 +2308,8 @@ unittest
             void* ptr = this.data.ptr;
             for (int y = 0; y < this.height; y++)
             {
-                T[] row = (cast(T*) ptr)[this.skipX .. this.skipX + this.width];
+                T[] row = (cast(T*) ptr)[cast(size_t) this.skipX .. cast(size_t)(
+                            this.skipX + this.width)];
                 reverse(row);
                 ptr += this.stride;
             }
@@ -2302,8 +2321,10 @@ unittest
             void* ptr2 = this.data.ptr + this.data.length - this.stride;
             for (int y = 0; y < this.height / 2; y++)
             {
-                T[] row1 = (cast(T*) ptr1)[this.skipX .. this.skipX + this.width];
-                T[] row2 = (cast(T*) ptr2)[this.skipX .. this.skipX + this.width];
+                T[] row1 = (cast(T*) ptr1)[cast(size_t) this.skipX .. cast(
+                            size_t)(this.skipX + this.width)];
+                T[] row2 = (cast(T*) ptr2)[cast(size_t) this.skipX .. cast(
+                            size_t)(this.skipX + this.width)];
                 swapRanges(row1, row2);
                 ptr1 += this.stride;
                 ptr2 -= this.stride;
@@ -2316,8 +2337,10 @@ unittest
             void* ptr2 = this.data.ptr + this.stride * (this.height - 1);
             for (int y = 0; y < this.height / 2; y++)
             {
-                T[] row1 = (cast(T*) ptr1)[this.skipX .. this.skipX + this.width];
-                T[] row2 = (cast(T*) ptr2)[this.skipX .. this.skipX + this.width];
+                T[] row1 = (cast(T*) ptr1)[cast(size_t) this.skipX .. cast(
+                            size_t)(this.skipX + this.width)];
+                T[] row2 = (cast(T*) ptr2)[cast(size_t) this.skipX .. cast(
+                            size_t)(this.skipX + this.width)];
                 for (int x = 0; x < this.width; x++)
                 {
                     swap(row1[x], row2[$ - x - 1]);
@@ -2327,7 +2350,8 @@ unittest
             }
             if (this.height % 2 == 1)
             {
-                T[] row = (cast(T*) ptr1)[this.skipX .. this.skipX + this.width];
+                T[] row = (cast(T*) ptr1)[cast(size_t) this.skipX .. cast(size_t)(
+                            this.skipX + this.width)];
                 reverse(row);
             }
         }
@@ -2337,7 +2361,8 @@ unittest
         {
             T[] row1 = (cast(T*) dest)[skipX .. skipX + this.width];
             const(void)* ptr2 = this.data.ptr + this.stride * y;
-            T[] row2 = (cast(T*) ptr2)[this.skipX .. this.skipX + this.width];
+            T[] row2 = (cast(T*) ptr2)[cast(size_t) this.skipX .. cast(size_t)(
+                        this.skipX + this.width)];
             for (int x = 0; x < this.width; x++)
             {
                 static if (__traits(isIntegral, T))
@@ -2375,7 +2400,8 @@ unittest
             const(void)* ptr2 = source.data.ptr;
             for (int y = 0; y < source.height; y++)
             {
-                T[] row2 = (cast(T*) ptr2)[source.skipX .. source.skipX + source.width];
+                T[] row2 = (cast(T*) ptr2)[cast(size_t) source.skipX .. cast(
+                            size_t)(source.skipX + source.width)];
                 for (int x = 0; x < source.width; x++)
                 {
                     T value = row2[x];
@@ -2394,7 +2420,8 @@ unittest
                         newY = this.height - newY - 1;
                     }
                     void* ptr1 = this.data.ptr + this.stride * newY;
-                    T[] row1 = (cast(T*) ptr1)[this.skipX .. this.skipX + this.width];
+                    T[] row1 = (cast(T*) ptr1)[cast(size_t) this.skipX .. cast(
+                                size_t)(this.skipX + this.width)];
                     row1[newX] = value;
                 }
                 ptr2 += source.stride;
@@ -2420,7 +2447,8 @@ unittest
             const(void)* ptr2 = source.data.ptr;
             for (int y = 0; y < source.height; y++)
             {
-                T[] row2 = (cast(T*) ptr2)[source.skipX .. source.skipX + source.width];
+                T[] row2 = (cast(T*) ptr2)[cast(size_t) source.skipX .. cast(
+                            size_t)(source.skipX + source.width)];
                 for (int x = 0; x < source.width; x++)
                 {
                     T value = row2[x];
@@ -2439,7 +2467,8 @@ unittest
                         newY = this.height - newY - 1;
                     }
                     void* ptr1 = this.data.ptr + this.stride * newY;
-                    T[] row1 = (cast(T*) ptr1)[this.skipX .. this.skipX + this.width];
+                    T[] row1 = (cast(T*) ptr1)[cast(size_t) this.skipX .. cast(
+                                size_t)(this.skipX + this.width)];
                     static if (__traits(isIntegral, T))
                     {
                         row1[newX] = swapEndian(value);
@@ -2533,41 +2562,44 @@ unittest
             {
                 for (int x = 0; x < this.width; x++)
                 {
-                    size_t offset = this.skipX + x;
+                    ulong offset = this.skipX + x;
                     if (offset % 2 == 0)
                     {
-                        values[x] = ptr[offset / 2] >> 4;
+                        values[x] = ptr[cast(size_t)(offset / 2)] >> 4;
                     }
                     else
                     {
-                        values[x] = ptr[offset / 2] & 0xF;
+                        values[x] = ptr[cast(size_t)(offset / 2)] & 0xF;
                     }
                 }
                 if (this.skipX % 2 == 1)
                 {
-                    ptr[this.skipX / 2] = (ptr[this.skipX / 2] & 0xF0) | values[$ - 1];
+                    ptr[cast(size_t)(this.skipX / 2)] = (ptr[cast(size_t)(this.skipX / 2)] & 0xF0)
+                        | values[$ - 1];
                     for (int x = 1; x < this.width - 1; x += 2)
                     {
-                        ptr[(this.skipX + x) / 2] = cast(ubyte)(
+                        ptr[cast(size_t)((this.skipX + x) / 2)] = cast(ubyte)(
                                 values[$ - x - 1] << 4 | values[$ - x - 2] >> 4);
                     }
                     if (this.width % 2 == 0)
                     {
-                        ptr[(this.skipX + this.width) / 2] = cast(ubyte)(
-                                values[0] << 4 | (ptr[(this.skipX + this.width) / 2] & 0xF));
+                        ptr[cast(size_t)((this.skipX + this.width) / 2)] = cast(ubyte)(
+                                values[0] << 4 | (
+                                ptr[cast(size_t)((this.skipX + this.width) / 2)] & 0xF));
                     }
                 }
                 else
                 {
                     for (int x = 0; x < this.width - 1; x += 2)
                     {
-                        ptr[(this.skipX + x) / 2] = cast(ubyte)(
+                        ptr[cast(size_t)((this.skipX + x) / 2)] = cast(ubyte)(
                                 values[$ - x - 1] << 4 | values[$ - x - 2]);
                     }
                     if (this.width % 2 == 1)
                     {
-                        ptr[(this.skipX + this.width) / 2] = cast(ubyte)(
-                                values[0] << 4 | (ptr[(this.skipX + this.width) / 2] & 0xF));
+                        ptr[cast(size_t)((this.skipX + this.width) / 2)] = cast(ubyte)(
+                                values[0] << 4 | (
+                                ptr[cast(size_t)((this.skipX + this.width) / 2)] & 0xF));
                     }
                 }
                 ptr += this.stride;
@@ -2657,9 +2689,9 @@ unittest
             ubyte* ptr1 = this._data.ptr;
             ubyte* ptr2 = this._data.ptr + this.data.length - this.stride;
             size_t bits = this.width * this.bpp;
-            size_t offset = this.skipX * this.bpp;
-            size_t auxOffset = this.skipX % 8;
-            ubyte[] aux = new ubyte[minStride(auxOffset, this.width, this.bpp)];
+            ulong offset = this.skipX * this.bpp;
+            int auxOffset = this.skipX % 8;
+            ubyte[] aux = new ubyte[cast(size_t) minStride(auxOffset, this.width, this.bpp)];
             for (int y = 0; y < this.height / 2; y++)
             {
                 assumeWontThrow(copyBitsBuffer(aux.ptr, auxOffset, ptr1, offset, bits));
@@ -2735,9 +2767,9 @@ unittest
             {
                 for (int x = 0; x < this.width; x++)
                 {
-                    size_t pos1 = this.stride * y + (this.skipX + x) / 8;
-                    size_t pos2 = this.stride * (this.height - y - 1) + (
-                            this.skipX + this.width - x - 1) / 8;
+                    size_t pos1 = cast(size_t)(this.stride * y + (this.skipX + x) / 8);
+                    size_t pos2 = cast(size_t)(this.stride * (
+                            this.height - y - 1) + (this.skipX + this.width - x - 1) / 8);
                     ubyte val1 = this._data[pos1];
                     ubyte val2 = this._data[pos2];
                     int shift1 = 7 - ((this.skipX + x) % 8);
@@ -2761,10 +2793,10 @@ unittest
             {
                 for (int x = 0; x < this.width; x++)
                 {
-                    size_t offset1 = this.skipX + x;
-                    size_t offset2 = this.skipX + this.width - x - 1;
-                    size_t pos1 = this.stride * y + offset1 / 2;
-                    size_t pos2 = this.stride * (this.height - y - 1) + offset2 / 2;
+                    ulong offset1 = this.skipX + x;
+                    ulong offset2 = this.skipX + this.width - x - 1;
+                    size_t pos1 = cast(size_t)(this.stride * y + offset1 / 2);
+                    size_t pos2 = cast(size_t)(this.stride * (this.height - y - 1) + offset2 / 2);
                     ubyte val1 = (this._data[pos1] >> (4 * (1 - offset1 % 2))) & 0xF;
                     ubyte val2 = (this._data[pos2] >> (4 * (1 - offset2 % 2))) & 0xF;
                     this._data[pos1] = cast(ubyte)((this._data[pos1] & 0xF << (
@@ -2779,41 +2811,44 @@ unittest
                 ubyte[] values = new ubyte[this.width];
                 for (int x = 0; x < this.width; x++)
                 {
-                    size_t offset = this.skipX + x;
+                    ulong offset = this.skipX + x;
                     if (offset % 2 == 0)
                     {
-                        values[x] = ptr[offset / 2] >> 4;
+                        values[x] = ptr[cast(size_t)(offset / 2)] >> 4;
                     }
                     else
                     {
-                        values[x] = ptr[offset / 2] & 0xF;
+                        values[x] = ptr[cast(size_t)(offset / 2)] & 0xF;
                     }
                 }
                 if (this.skipX % 2 == 1)
                 {
-                    ptr[this.skipX / 2] = (ptr[this.skipX / 2] & 0xF0) | values[$ - 1];
+                    ptr[cast(size_t)(this.skipX / 2)] = (ptr[cast(size_t)(this.skipX / 2)] & 0xF0)
+                        | values[$ - 1];
                     for (int x = 1; x < this.width - 1; x += 2)
                     {
-                        ptr[(this.skipX + x) / 2] = cast(ubyte)(
+                        ptr[cast(size_t)((this.skipX + x) / 2)] = cast(ubyte)(
                                 values[$ - x - 1] << 4 | values[$ - x - 2]);
                     }
                     if (this.width % 2 == 0)
                     {
-                        ptr[(this.skipX + this.width) / 2] = cast(ubyte)(
-                                values[0] << 4 | (ptr[(this.skipX + this.width) / 2] & 0xF));
+                        ptr[cast(size_t)((this.skipX + this.width) / 2)] = cast(ubyte)(
+                                values[0] << 4 | (
+                                ptr[cast(size_t)((this.skipX + this.width) / 2)] & 0xF));
                     }
                 }
                 else
                 {
                     for (int x = 0; x < this.width - 1; x += 2)
                     {
-                        ptr[(this.skipX + x) / 2] = cast(ubyte)(
+                        ptr[cast(size_t)((this.skipX + x) / 2)] = cast(ubyte)(
                                 values[$ - x - 1] << 4 | values[$ - x - 2]);
                     }
                     if (this.width % 2 == 1)
                     {
-                        ptr[(this.skipX + this.width) / 2] = cast(ubyte)(
-                                values[0] << 4 | (ptr[(this.skipX + this.width) / 2] & 0xF));
+                        ptr[cast(size_t)((this.skipX + this.width) / 2)] = cast(ubyte)(
+                                values[0] << 4 | (
+                                ptr[cast(size_t)((this.skipX + this.width) / 2)] & 0xF));
                     }
                 }
             }
@@ -3045,7 +3080,7 @@ unittest
         }
         else if (this.palette == null && pixelFormat == flipEndian(this.pixelFormat))
         {
-            this.sized!"rawLineSwapEndian"(y, dest, skipX);
+            this.sized!"rawLineSwapEndian"(y, dest, cast(size_t) skipX);
         }
         else
         {
@@ -3215,13 +3250,14 @@ unittest
                         uint index;
                         if (source.pixelFormat == PixelFormat.Format1bppIndexed)
                         {
-                            index = ((cast(ubyte*) ptr2)[(source.skipX + x) / 8]) >> (7 - x % 8) & 1;
+                            index = ((cast(ubyte*) ptr2)[cast(size_t)((source.skipX + x) / 8)]) >> (
+                                    7 - x % 8) & 1;
                         }
                         else
                         {
                             assert(source.pixelFormat == PixelFormat.Format4bppIndexed);
-                            index = ((cast(ubyte*) ptr2)[(source.skipX + x) / 2]) >> ((1 - x % 2)
-                                    * 4) & 0xF;
+                            index = ((cast(ubyte*) ptr2)[cast(size_t)((source.skipX + x) / 2)]) >> (
+                                    (1 - x % 2) * 4) & 0xF;
                         }
                         int newX = x;
                         int newY = y;
@@ -3242,19 +3278,21 @@ unittest
                         {
                             if (index)
                             {
-                                (cast(ubyte*) ptr1)[(this.skipX + newX) / 8] |= 1 << (7 - newX % 8);
+                                (cast(ubyte*) ptr1)[cast(size_t)((this.skipX + newX) / 8)] |= 1 << (
+                                        7 - newX % 8);
                             }
                             else
                             {
-                                (cast(ubyte*) ptr1)[(this.skipX + newX) / 8] &= ~(1 << (7 - newX % 8));
+                                (cast(ubyte*) ptr1)[cast(size_t)((this.skipX + newX) / 8)] &= ~(
+                                        1 << (7 - newX % 8));
                             }
                         }
                         else
                         {
-                            ubyte vals = (cast(ubyte*) ptr1)[(this.skipX + newX) / 2];
+                            ubyte vals = (cast(ubyte*) ptr1)[cast(size_t)((this.skipX + newX) / 2)];
                             vals &= ~(0x0F << ((1 - ((this.skipX + newX) % 2)) * 4));
                             vals |= index << ((1 - ((this.skipX + newX) % 2)) * 4);
-                            (cast(ubyte*) ptr1)[(this.skipX + newX) / 2] = vals;
+                            (cast(ubyte*) ptr1)[cast(size_t)((this.skipX + newX) / 2)] = vals;
                         }
                     }
                     ptr2 += source.stride;
@@ -3707,21 +3745,21 @@ unittest
                 ubyte val = cast(ubyte)(index << 4 | index);
                 if (this.skipX % 2 == 1)
                 {
-                    (cast(ubyte*) ptr)[this.skipX / 2] = ((cast(ubyte*) ptr)[this.skipX / 2] & 0xF0) | (
-                            val & 0x0F);
+                    (cast(ubyte*) ptr)[cast(size_t)(this.skipX / 2)] = (
+                            (cast(ubyte*) ptr)[cast(size_t)(this.skipX / 2)] & 0xF0) | (val & 0x0F);
                 }
                 if (this.width == 1)
                 {
                     if (this.skipX % 2 == 0)
                     {
-                        (cast(ubyte*) ptr)[this.skipX / 2] = (val & 0xF0) | (
-                                (cast(ubyte*) ptr)[this.skipX / 2] & 0x0F);
+                        (cast(ubyte*) ptr)[cast(size_t)(this.skipX / 2)] = (val & 0xF0) | (
+                                (cast(ubyte*) ptr)[cast(size_t)(this.skipX / 2)] & 0x0F);
                     }
                 }
                 else
                 {
-                    size_t bytes = (this.width - this.skipX % 2) / 2;
-                    size_t pos = (this.skipX + 1) / 2;
+                    size_t bytes = cast(size_t)((this.width - this.skipX % 2) / 2);
+                    size_t pos = cast(size_t)((this.skipX + 1) / 2);
                     (cast(ubyte*) ptr)[pos .. pos + bytes] = val;
                     if ((this.width - this.skipX % 2) % 2 == 1)
                     {
@@ -3731,7 +3769,7 @@ unittest
                 }
                 break;
             case PixelFormat.Format8bppIndexed:
-                (cast(ubyte*) ptr)[this.skipX .. this.skipX + this.width] = index;
+                (cast(ubyte*) ptr)[cast(size_t) this.skipX .. cast(size_t)(this.skipX + this.width)] = index;
                 break;
             default:
                 assert(0);
@@ -3792,68 +3830,81 @@ unittest
                         PixelFormat.Format8bppIndexed:
                         assert(0);
                 case PixelFormat.Format8bppGray:
-                    (cast(ubyte*) ptr)[this.skipX .. this.skipX + this.width] = color.luma;
+                    (cast(ubyte*) ptr)[cast(size_t) this.skipX .. cast(size_t)(
+                                this.skipX + this.width)] = color.luma;
                     break;
                 case PixelFormat.Format16bppRgb555:
                     ubyte r = color.r >> 3;
                     ubyte g = color.g >> 3;
                     ubyte b = color.b >> 3;
                     ushort rgb = cast(ushort)(r << 10 | g << 5 | b);
-                    (cast(ushort*) ptr)[this.skipX .. this.skipX + this.width] = rgb;
+                    (cast(ushort*) ptr)[cast(size_t) this.skipX .. cast(size_t)(
+                                this.skipX + this.width)] = rgb;
                     break;
                 case PixelFormat.Format16bppRgb565:
                     ubyte r = color.r >> 3;
                     ubyte g = color.g >> 2;
                     ubyte b = color.b >> 3;
                     ushort rgb = cast(ushort)(r << 11 | g << 5 | b);
-                    (cast(ushort*) ptr)[this.skipX .. this.skipX + this.width] = rgb;
+                    (cast(ushort*) ptr)[cast(size_t) this.skipX .. cast(size_t)(
+                                this.skipX + this.width)] = rgb;
                     break;
                 case PixelFormat.Format24bppRgbLE:
-                    (cast(ubyte[3]*) ptr)[this.skipX .. this.skipX + this.width] = [
+                    (cast(ubyte[3]*) ptr)[cast(size_t) this.skipX .. cast(size_t)(
+                                this.skipX + this.width)] = [
                         color.b, color.g, color.r
                     ];
                     break;
                 case PixelFormat.Format24bppRgbBE:
-                    (cast(ubyte[3]*) ptr)[this.skipX .. this.skipX + this.width] = [
+                    (cast(ubyte[3]*) ptr)[cast(size_t) this.skipX .. cast(size_t)(
+                                this.skipX + this.width)] = [
                         color.r, color.g, color.b
                     ];
                     break;
                 case PixelFormat.Format32bppXrgb:
                     uint xrgb = 0xFF << 24 | color.rgba >> 8;
-                    (cast(uint*) ptr)[this.skipX .. this.skipX + this.width] = xrgb;
+                    (cast(uint*) ptr)[cast(size_t) this.skipX .. cast(size_t)(
+                                this.skipX + this.width)] = xrgb;
                     break;
                 case PixelFormat.Format32bppArgb:
                     uint argb = color.a << 24 | color.rgba >> 8;
-                    (cast(uint*) ptr)[this.skipX .. this.skipX + this.width] = argb;
+                    (cast(uint*) ptr)[cast(size_t) this.skipX .. cast(size_t)(
+                                this.skipX + this.width)] = argb;
                     break;
                 case PixelFormat.Format32bppRgba:
-                    (cast(uint*) ptr)[this.skipX .. this.skipX + this.width] = color.rgba;
+                    (cast(uint*) ptr)[cast(size_t) this.skipX .. cast(size_t)(
+                                this.skipX + this.width)] = color.rgba;
                     break;
                 case flipEndian(PixelFormat.Format16bppRgb555):
                     ubyte r = color.r >> 3;
                     ubyte g = color.g >> 3;
                     ubyte b = color.b >> 3;
                     ushort val = cast(ushort)(g << 13 | b << 8 | r << 2 | g >> 3);
-                    (cast(ushort*) ptr)[this.skipX .. this.skipX + this.width] = val;
+                    (cast(ushort*) ptr)[cast(size_t) this.skipX .. cast(size_t)(
+                                this.skipX + this.width)] = val;
                     break;
                 case flipEndian(PixelFormat.Format16bppRgb565):
                     ubyte r = color.r >> 3;
                     ubyte g = color.g >> 2;
                     ubyte b = color.b >> 3;
                     ushort val = cast(ushort)(g << 13 | b << 8 | r << 3 | g >> 3);
-                    (cast(ushort*) ptr)[this.skipX .. this.skipX + this.width] = val;
+                    (cast(ushort*) ptr)[cast(size_t) this.skipX .. cast(size_t)(
+                                this.skipX + this.width)] = val;
                     break;
                 case flipEndian(PixelFormat.Format32bppXrgb):
                     uint bgrx = color.b << 24 | color.g << 16 | color.r << 8 | 0xFF;
-                    (cast(uint*) ptr)[this.skipX .. this.skipX + this.width] = bgrx;
+                    (cast(uint*) ptr)[cast(size_t) this.skipX .. cast(size_t)(
+                                this.skipX + this.width)] = bgrx;
                     break;
                 case flipEndian(PixelFormat.Format32bppArgb):
                     uint bgra = color.b << 24 | color.g << 16 | color.r << 8 | color.a;
-                    (cast(uint*) ptr)[this.skipX .. this.skipX + this.width] = bgra;
+                    (cast(uint*) ptr)[cast(size_t) this.skipX .. cast(size_t)(
+                                this.skipX + this.width)] = bgra;
                     break;
                 case flipEndian(PixelFormat.Format32bppRgba):
                     uint abgr = color.a << 24 | color.b << 16 | color.g << 8 | color.r;
-                    (cast(uint*) ptr)[this.skipX .. this.skipX + this.width] = abgr;
+                    (cast(uint*) ptr)[cast(size_t) this.skipX .. cast(size_t)(
+                                this.skipX + this.width)] = abgr;
                     break;
                 }
                 ptr += this.stride;
@@ -4220,8 +4271,8 @@ unittest
         static struct Result
         {
             private Bitmap _self;
-            private size_t _x0;
-            private size_t _x1;
+            private ulong _x0;
+            private ulong _x1;
             private const(ubyte)* _ptr;
 
             @disable this();
@@ -4294,10 +4345,10 @@ unittest
 
             public int opApply(scope int delegate(size_t x, Color color) dg)
             {
-                size_t initX = this._x0;
+                ulong initX = this._x0;
                 while (!this.empty)
                 {
-                    int result = dg(this._x0 - initX, this.front());
+                    int result = dg(cast(size_t)(this._x0 - initX), this.front());
                     this._x0++;
                     if (result != 0)
                     {
@@ -4309,7 +4360,7 @@ unittest
 
             public int opApply(scope int delegate(int x, Color color) dg)
             {
-                size_t initX = this._x0;
+                ulong initX = this._x0;
                 while (!this.empty)
                 {
                     int result = dg(cast(int)(this._x0 - initX), this.front());
@@ -4396,7 +4447,7 @@ unittest
             /// The number of element in the range, initially equal to the width of the image.
             @nogc @property @safe public pure size_t length() const nothrow
             {
-                return this._x1 - this._x0;
+                return cast(size_t)(this._x1 - this._x0);
             }
 
             public alias opDollar = length;
@@ -4554,8 +4605,8 @@ unittest
         static struct Result
         {
             private Bitmap _self;
-            private size_t _x0;
-            private size_t _x1;
+            private ulong _x0;
+            private ulong _x1;
             private const(ubyte)* _ptr;
 
             @disable this();
@@ -4628,10 +4679,10 @@ unittest
 
             public int opApply(scope int delegate(size_t x, ubyte index) dg)
             {
-                size_t initX = this._x0;
+                ulong initX = this._x0;
                 while (!this.empty)
                 {
-                    int result = dg(this._x0 - initX, this.front());
+                    int result = dg(cast(size_t)(this._x0 - initX), this.front());
                     this._x0++;
                     if (result != 0)
                     {
@@ -4643,7 +4694,7 @@ unittest
 
             public int opApply(scope int delegate(int x, ubyte index) dg)
             {
-                size_t initX = this._x0;
+                ulong initX = this._x0;
                 while (!this.empty)
                 {
                     int result = dg(cast(int)(this._x0 - initX), this.front());
@@ -4730,7 +4781,7 @@ unittest
             /// The number of element in the range, initially equal to the width of the image.
             @nogc @property @safe public pure size_t length() const nothrow
             {
-                return this._x1 - this._x0;
+                return cast(size_t)(this._x1 - this._x0);
             }
 
             public alias opDollar = length;
@@ -4947,8 +4998,7 @@ unittest
             float best = 0;
             foreach (Color color, size_t count; counts)
             {
-                float v = minElement(map!(c => color.distSquared(c))(centroids[0 .. centroidCount]));
-                v *= count;
+                int v = minElement(map!(c => color.distSquared(c))(centroids[0 .. centroidCount]));
                 if (v > best)
                 {
                     best = v;
@@ -4958,16 +5008,30 @@ unittest
             centroidCount++;
         }
         Color[] previousCentroids = new Color[maxColors];
+        Color[] bestCentroids = [];
         Color[][] clusters = new Color[][maxColors];
-        int attempts = 0;
+        double metric = double.max;
+        double bestMetric = double.max;
+        int attempts;
         do
         {
             clusters[] = [];
-            foreach (Color color; counts.byKey())
+            metric = 0;
+            foreach (Color color, size_t count; counts)
             {
-                size_t best = minIndex!((a, b) => color.distSquared(a) < color.distSquared(b))(
-                        centroids);
+                int minDist = int.max;
+                size_t best;
+                for (ubyte i = 0; i < centroids.length; i++)
+                {
+                    int dist = color.distSquared(centroids[i]);
+                    if (dist < minDist)
+                    {
+                        best = i;
+                        minDist = dist;
+                    }
+                }
                 clusters[best] ~= color;
+                metric += sqrt(cast(double) minDist) * count;
             }
             swap(previousCentroids, centroids);
             size_t i = 0;
@@ -4989,10 +5053,28 @@ unittest
                 size_t[] weights = array(map!(c => counts[c])(clusters[i]));
                 centroids[i] = mix(clusters[i], weights);
             }
-            attempts++;
+            if (metric < bestMetric)
+            {
+                bestMetric = metric;
+                attempts = 0;
+            }
+            else
+            {
+                if (attempts == 0)
+                {
+                    bestCentroids.length = previousCentroids.length;
+                    bestCentroids[] = previousCentroids;
+                }
+                attempts++;
+            }
         }
-        while (centroids != previousCentroids || attempts == 512);
-        return centroids;
+        while (attempts < 15 && centroids != previousCentroids);
+        if (attempts == 0)
+        {
+            assert(centroids == previousCentroids);
+            return previousCentroids;
+        }
+        return bestCentroids;
     }
 
     /// ditto
@@ -5070,7 +5152,8 @@ unittest
             const(void)* ptr = this.data.ptr;
             for (int y = 0; y < this.height; y++)
             {
-                matrix[y][] = (cast(Color*) ptr)[this.skipX .. this.skipX + this.width];
+                matrix[y][] = (cast(Color*) ptr)[cast(size_t) this.skipX .. cast(
+                            size_t)(this.skipX + this.width)];
                 ptr += this.stride;
             }
         }
@@ -5405,7 +5488,7 @@ unittest
             void* ptr = this.data.ptr;
             for (int y = 0; y < this.height; y++)
             {
-                (cast(Color*) ptr)[this.skipX .. this.skipX + this.width] = matrix[y];
+                (cast(Color*) ptr)[cast(size_t) this.skipX .. cast(size_t)(this.skipX + this.width)] = matrix[y];
                 ptr += this.stride;
             }
         }
@@ -5577,7 +5660,7 @@ unittest
      * Throws: If the image contains invalid values.
      */
     public size_t[Color] counts() const
-    out (result; sum(result.byValue) == (cast(long) this.width) * this.height)
+    out (result; sum(result.byValue()) == (cast(long) this.width) * this.height)
     {
         size_t[Color] counts;
         this.forEach((x, y, c) { counts[c]++; });
@@ -5648,19 +5731,19 @@ unittest
         const(void)* ptr = this.data.ptr;
         for (int y = 0; y < this.height; y++)
         {
-            foreach (size_t x; this.skipX .. this.skipX + this.width)
+            foreach (ulong x; this.skipX .. this.skipX + this.width)
             {
                 int index;
                 switch (this.pixelFormat)
                 {
                 case PixelFormat.Format1bppIndexed:
-                    index = ((cast(ubyte*) ptr)[x / 8]) >> (7 - x % 8) & 1;
+                    index = ((cast(ubyte*) ptr)[cast(size_t)(x / 8)]) >> (7 - x % 8) & 1;
                     break;
                 case PixelFormat.Format4bppIndexed:
-                    index = ((cast(ubyte*) ptr)[x / 2]) >> ((1 - x % 2) * 4) & 0xF;
+                    index = ((cast(ubyte*) ptr)[cast(size_t)(x / 2)]) >> ((1 - x % 2) * 4) & 0xF;
                     break;
                 case PixelFormat.Format8bppIndexed:
-                    index = (cast(ubyte*) ptr)[x];
+                    index = (cast(ubyte*) ptr)[cast(size_t) x];
                     break;
                 default:
                     assert(0);

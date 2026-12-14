@@ -5,7 +5,7 @@
  *     [GIF 87a Specification](https://www.w3.org/Graphics/GIF/spec-gif87.txt),
  *     [GIF 89a Specificationn](https://www.w3.org/Graphics/GIF/spec-gif89a.txt),
  *     [LZW and GIF explained](https://www.eecis.udel.edu/~amer/CISC651/lzw.and.gif.explained.html)
- *     [Project: What's In A GIF](https://www.matthewflickinger.com/lab/whatsinagif/)
+ *     [Project: What's In A GIF](https://www.matthewflickinger.com/la5b/whatsinagif/)
  *     [High speed data compression and decompression apparatus and method](https://patents.google.com/patent/US4558302)
  *     [A Technique for High-Performance Data Compression](https://courses.cs.duke.edu/spring03/cps296.5/papers/welch_1984_technique_for.pdf)
  *
@@ -16,8 +16,7 @@
 
 module imaging.files.gif;
 
-import imaging : alwaysOpaque, Bitmap, bpp, Color, indexed, getPixelDataSize,
-    PixelFormat, Rectangle;
+import imaging : Bitmap, bpp, Color, indexed, getPixelDataSize, PixelFormat, Rectangle;
 import imaging.extra : Animation;
 import imaging.files : ImageFormat, AnimatedImageFormat, AnimatedImageLoader,
     leConv, ImageInfo, LoadState;
@@ -1513,7 +1512,7 @@ public final class GifFormat : AnimatedImageFormat
     }
 
     /**
-     * Exports the given animation to the given file.
+     * Exports the given animation to a file.
      * After the operation, the given file pointer is set to the end of the written data (also the end of the file).
      *
      * Params:
@@ -1761,7 +1760,7 @@ public final class GifFormat : AnimatedImageFormat
     }
 
     /**
-     * Exports the given image to the given Graphics Interchange Format file.
+     * Exports the given image to a Graphics Interchange Format file.
      * After the operation, the given file pointer is set to the end of the written data (also the end of the file).
      *
      * Params:

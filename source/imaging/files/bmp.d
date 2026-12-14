@@ -1074,7 +1074,7 @@ public final class BmpLoader : ImageLoader
             this._state = LoadState.End;
             return image;
         }
-        ulong dStride;
+        size_t dStride;
         void[] data = pixelDataAlloc(this._info.width, this._info.height,
                 this._info.pixelFormat, dStride);
         switch (this._compression)
@@ -1571,8 +1571,8 @@ public final class BmpLoader : ImageLoader
         this._fp.seek(this._imageSize, SEEK_CUR);
         if (this._fp.tell - p == this._imageSize)
         {
-            return this.end();
             this._state = LoadState.End;
+            return this.end();
         }
         else
         {
@@ -1642,7 +1642,7 @@ public final class BmpFormat : SingleImageFormat
     }
 
     /**
-     * Exports the given image to the given file in the Windows Bitmap Format for device-independent bitmaps.
+     * Exports the given image to a file in the Windows Bitmap Format for device-independent bitmaps.
      * After the operation, the given file pointer is set to the end of the written data (also the end of the file).
      *
      * Params:
@@ -1829,7 +1829,8 @@ public final class BmpFormat : SingleImageFormat
         ubyte[] row = new ubyte[fStride];
         ulong rowDataSize;
         getPixelDataSize(bmp.width, bmp.height, format, rowDataSize);
-        row[rowDataSize .. $] = 0;
+        assert(rowDataSize < ptrdiff_t.max);
+        row[cast(size_t) rowDataSize .. $] = 0;
         foreach (int y; bmp.yBottomUp)
         {
             bmp.rawLine(y, row.ptr, 0, format, format.indexed ? bmp.palette : null);
