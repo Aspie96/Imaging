@@ -6,7 +6,7 @@
 
 This is a library for representing and managing basic raster RGBA images in [D](https://dlang.org/) as rectangular arrays of pixels. It is written in pure D with no external dependencies (other than the standard library).
 
-The goal of this library is to provide a simple, yet versatile, shared representation for, effectively, the most common kind of image in computing, so other libraries may leech upon it, building compatibility and making it a *lingua franca* for images in D, ideal for writing ***glue code***, including with other languages. It aims at supporting other libraries, not replacing them.
+The goal of this library is to provide a simple, yet versatile, shared representation for, effectively, the most common kind of image in computing, so other libraries may leech upon it, fostering compatibility and making it into a *lingua franca* for images in D, ideal for writing ***glue code***, including with other languages. It aims at supporting other libraries, not replacing them.
 
 Images are represented in row-wise pixel order, either top to bottom (the default) or bottom to top, with each scan line going left to right. Color components are represented as 8-bit integral values ranging between, and including, 0 and 255. Multiple pixel formats are supported.
 
@@ -20,7 +20,7 @@ Versioning of this library follows the [SemVer](https://semver.org/) specificati
 
 The basic type is the `imaging.Bitmap` class, which represents images through the `getPixel`/`setPixel` API. RGBA colors are represented through the `imaging.Color` union.
 
-Raw pixel data can be accessed directly through the `Bitmap.data` property and can even be shared among different `Bitmap` objects, including to represent different rectangular slices of the same larger image. This, combined with the support of multiple pixel formats, as well as the top-down and bottom-up orders for rows, allows for interfacing this library with existing native libraries with minimal duplication of pixel data.
+Raw pixel data can be accessed directly through the `Bitmap.data` property and can even be shared among different `Bitmap` objects, including to represent different rectangular slices of the same larger image. This, combined with the support of multiple pixel formats, as well as the top-down and bottom-up orders for rows, allows for interfacing with existing native libraries with minimal duplication of pixel data.
 
 Advanced codecs that allow great efficiency as well as detailed format-specific inspection and manipulation of image files are better left to specific external libraries. However, some basic codecs for importing and exporting images are provided. The supported formats are:
 
@@ -43,17 +43,17 @@ Documentation can be generated from comments using standard D [documentation gen
 
 ## Phobos
 
-It is an express goal of this project to be absorbed as part of the standard runtime library of the D programming language, [Phobos](https://dlang.org/phobos/).
+It is an express goal of this project to be absorbed as part of the standard library of the D programming language, [Phobos](https://dlang.org/phobos/).
 
 A shared, standard representation of images would benefit the D community. There is a wide variety of kinds of image in computing and reasons they are used, but raster RGB(A) images are a ubiquitous, commonly understood and used as a starting and destination point even by tools that process other kinds of images.
 
 This means not to be an image library to rule them all, but a common ground to be shared. Having a standard image representation in D would facilitate compatibility between different libraries and provide a familiar form for programmers. It would serve as an obvious starting point for those wishing to write a library that accepts or produces images and as an interface that allows separation of concerns. Additionally, it could be used by development tools, such as visual debuggers capable of displaying images, without the need to include an additional specific library in the program just for debugging purposes.
 
-Most standard libraries, especially rudimentary ones, don't offer a way to represent images. But one notable feature of D is that its standard library is rather rich. Java provides support for images through the [`java.awt.Image`](https://docs.oracle.com/javase/8/docs/api/java/awt/Image.html) and [`java.awt.BufferedImage`](https://docs.oracle.com/javase/8/docs/api/java/awt/image/BufferedImage.html) classes of the [Abstract Window Toolkit](https://docs.oracle.com/javase/8/docs/technotes/guides/awt/) and .NET languages do through the `System.Imaging` namespace and its [`Bitmap`](https://learn.microsoft.com/dotnet/api/system.imaging.bitmap) class. A similar feature has been [proposed](https://peps.python.org/pep-0368/) for Python. The official PHP manual [documents](https://www.php.net/manual/en/refs.utilspec.image.php) extensions for image processing and generation.
+Most standard libraries, especially rudimentary ones, don't offer a way to represent images. But one notable feature of D is that its standard library is rather rich. The [`image`](https://pkg.go.dev/image) package of the Go standard library offers basic functionalities for images. Java provides support for images through the [`java.awt.Image`](https://docs.oracle.com/javase/8/docs/api/java/awt/Image.html) and [`java.awt.BufferedImage`](https://docs.oracle.com/javase/8/docs/api/java/awt/image/BufferedImage.html) classes of the [Abstract Window Toolkit](https://docs.oracle.com/javase/8/docs/technotes/guides/awt/) and .NET languages do through the `System.Imaging` namespace and its [`Bitmap`](https://learn.microsoft.com/dotnet/api/system.imaging.bitmap) class. A similar feature has been [proposed](https://peps.python.org/pep-0368/) for Python. The official PHP manual [documents](https://www.php.net/manual/en/refs.utilspec.image.php) extensions for image processing and generation.
 
-This library is much leaner and more basic than other image libraries. It sits at a nice point of balance where, once stabilized, it should be easy to maintain. Certain other assets, such as fonts, audio, videos, vector images and 3D model are, at once, more complex, less common, less useful to standardize and more varied in their landscape. Their inclusion in a standard library wouldn't be justified, but that of images is, as it provides a much greater benefit for a much lower cost.
+This image library is much leaner and more basic than some others. It sits at a nice point of balance where, once stabilized, it should be easy to maintain. Certain other assets, such as fonts, audio, videos, vector images and 3D model are, at once, more complex, less common, less useful to standardize and more varied in their landscape. Their inclusion in a standard library wouldn't be justified, but that of images is, as it provides a much greater benefit for a much lower cost.
 
-The project should aim at reaching a level of quality sufficient for inclusion in Phobos. Adoption prior to that point, as it would also encourage approval.
+This project should aim at reaching a level of quality sufficient for inclusion in Phobos. Adoption prior to that point would help the mission, as it would encourage approval.
 
 ## Contributing
 
